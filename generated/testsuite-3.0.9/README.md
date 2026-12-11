@@ -20,10 +20,10 @@ belongs to, has the opposite property: it can only ever be read as "this is what
 |---|---|
 | Test suite | `gematik1/isik-testsuite:3.0.9` |
 | Suite image digest | `sha256:7e15822f06c2afed9f4211dfab24ca9ebaa98ca03285c1286d379429ffcdcf00` |
-| FHIR corpus rendered | 2026-11-11, by `scripts/50-seed.sh` → `scripts/lib/build_testdata.py` |
-| Attribution index generated | 2026-11-12T07:57:33Z, by `gap-analysis/build_index.py` |
+| FHIR corpus rendered | 2026-11-11, by `scripts/50-seed.sh` → `scripts/lib/build_testdata.py`. Re-verified 2026-12-03 against a fresh render of the same suite digest: all 129 files byte-identical, so this snapshot is unchanged |
+| Attribution index generated | 2026-12-03T13:39:43Z, by `gap-analysis/build_index.py` |
 | Level | Stufe 5 only — suite 3.x carries no Stufe 3 (`docs/en/04-testtool.md`) |
-| FHIR package set it was rendered against | the 22 packages the 3.0.9 package plan installs into namespace `ISIK5` |
+| FHIR package set it was rendered against | the 20 packages the 3.0.9 package plan installs into namespace `ISIK5` (`vendor/package-plan.json` → `allPackages`, one further package excluded; the same 20 are recorded in `gap-analysis-index.json` → `packages`) |
 
 ## Contents
 
@@ -55,12 +55,25 @@ The index `gap-analysis/gap_report.py` joins a failure against to name the FHIR
 feature, the supplying package and the IRIS subsystem a developer would open.
 It carries its own provenance block, including the suite digest above.
 
+It also carries two records a reader checking their own round will want:
+
+- `conformance.roleGraph` — every ISiK `CapabilityStatement` of this package set
+  classified as an **Akteur** (it imports) or a **Rolle** (it is imported), each
+  import edge with its `SHALL`/`MAY` expectation, and each indexed feature
+  resolved to the Rollen that require it. For 3.0.9: 10 Akteure over 22 Rollen,
+  50 edges (48 `SHALL`, 2 `MAY`), and 188 of 203 features carrying a role tag.
+- `stepKindCensus` — which test suite version's step-kind census the step
+  classification was compared against, and whether one is recorded for it at
+  all. A round whose suite has no recorded census asserts nothing about its own
+  classification completeness and says so, rather than being measured against
+  another version's numbers.
+
 Two things to know before reading it:
 
 - **It records the absolute paths of the host it was generated on**
-  (`/home/azureuser/isik/vendor/...`). Those are kept verbatim. Rewriting a
-  generated provenance record to look tidier would make it a worse record, and
-  the paths disclose nothing beyond a default account name.
+  (`/home/azureuser/iSiK-Dockertest/vendor/...`). Those are kept verbatim.
+  Rewriting a generated provenance record to look tidier would make it a worse
+  record, and the paths disclose nothing beyond a default account name.
 - Its `irisLociProvenance` field says so itself: the IRIS subsystem names in it
   were **authored by this project**, not derived from any artefact. They are
   where to look, not what is wrong. Verify against the product source before

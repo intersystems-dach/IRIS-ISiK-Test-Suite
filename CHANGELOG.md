@@ -9,6 +9,316 @@ Scope of this file: what the tooling and the documentation do. **Results of test
 rounds are deliberately absent** — see
 [what this repository does not contain](README.md#what-this-repository-does-not-contain).
 
+## Unreleased
+
+ISiK states its requirements against a **Rolle** and confirms an **Akteur**. Until
+now this rig measured a round and counted its gaps without saying which Akteur the
+count was about — and the same failing scenario is a blocking defect for one Akteur
+and irrelevant to another, because an Akteur that imports a Rolle with `MAY` is not
+required to serve it. This release makes the Akteur an explicit, selectable and
+recorded property of every round and every document derived from it. One round is
+still executed: the selection changes what the results mean, not what is run.
+
+It also makes the `Connect` module part of a round by default. The module is one of
+the ten Stufe 5 is confirmed against, so a round without it is not the level's
+official scope, and a default that excluded it made the default round
+unsubmittable.
+
+### Added
+
+- **The Akteur/Rolle graph in the attribution index**
+  ([gap-analysis/build_index.py](gap-analysis/build_index.py)) — every ISiK
+  `CapabilityStatement` classified as an Akteur or a Rolle by whether it imports
+  anything, each import edge carried with its
+  `ExtensionISiKCapabilityStatementImportsExpectation` (`SHALL`/`MAY`), and every
+  indexed feature resolved to the Rollen that require it. For `de.gematik.isik
+  5.1.3`: 32 statements, 10 Akteure, 22 Rollen, 50 edges, 48 `SHALL` and 2 `MAY`.
+  A Rolle canonical imported but not defined by any loaded package is recorded as
+  `dangling` and reported as an index note rather than resolved by guesswork.
+- **`ISIK_ROLES` and `--roles`** ([.env.example](.env.example) §3,
+  [scripts/lib/role_selection.py](scripts/lib/role_selection.py),
+  [scripts/60-run-tests.sh](scripts/60-run-tests.sh)) — the durable choice in
+  `.env`, the single-run override on the command line (`make … ROLES=…`), and
+  every Akteur the loaded packages define when neither is given. Akteur names,
+  Rolle names, canonical URLs and `all` are accepted; the
+  `ISiKCapabilityStatement` prefix is optional and matching ignores case and
+  punctuation. An unknown name **stops the round before any container starts**,
+  with the catalogue on stderr, because a typo must not cost a three-hour run.
+- **`make roles`** — the catalogue of every Akteur and Rolle a selection can name,
+  with each Akteur's import edges and their expectations.
+- **What the pinned suite measures of a chosen scope** (`load_feature_reach()` in
+  [scripts/lib/role_selection.py](scripts/lib/role_selection.py)) — carried in
+  `role-selection.json`, stated as its own row in every report's role-assumption
+  table in both languages, marked against each entry of `make roles`, and warned
+  about on stderr before a round starts. A scope is a property of the
+  *specification*; what a round measures is a property of the *suite*, and the two
+  are not the same set. Under suite 2.7.0 they are far apart: 32 of its 220 feature
+  files carry a Rolle, all 32 at Stufe 5, and 2 of the 11 Akteure and 16 of the 23
+  Rollen `de.gematik.isik 5.1.2` defines are carried by no feature file at all, as
+  are all seven of its statements that no Akteur imports.
+  Selecting one of those resolved cleanly and would have produced a report stating
+  no gaps **because nothing bore on it** — indistinguishable, to a reader, from
+  conformance. Counts are unions and not sums, because a feature may carry several
+  Rollen. A selection that reaches nothing at all is warned about separately and in
+  those words.
+- **`role_selection.py --assumption en|de`** — the role-assumption statement a
+  report would carry, as Markdown, for a selection resolved on the spot. Every
+  report this rig writes is English, including the one addressed to a German
+  inspector, because the submitted archive and the citations into it are; the
+  German wording exists for the authored documents in `docs/de/`, and this is how
+  an authored paragraph is checked against the generated one instead of
+  paraphrasing it.
+- **A test of the SUT's own role declaration** (`check_declaration()`) — each ISiK
+  Akteur definition requires an implementing system to publish `kind = instance`,
+  its software name and version, and the canonical of every Rolle it implements in
+  `instantiates`. The official suite checks none of this: it asks the server for
+  the capabilities it was told the server has, never whether the server says it
+  has them. The SUT's `/metadata` is therefore captured **before** the scenarios
+  run, archived as `<variant>/sut-capabilitystatement.json`, and its defects are
+  published as `DECL-nnn` findings — deliberately outside the gap count and
+  outside the reconciliation, because no scenario of the official report asserts
+  them.
+- **One gap analysis per Akteur** ([gap-analysis/gap_report.py](gap-analysis/gap_report.py))
+  — `GAP-ANALYSIS-<Akteur>.md` and `gap-analysis-<Akteur>.json` beside the
+  consolidated pair, one per Akteur the round was read against, written only when
+  two or more scopes exist. The same entries under the same `GAP-nnn` ids, weighed
+  by each Akteur's *own* import edges rather than by the selection's union. Four
+  verdicts — `blocking`, `optional`, `unattributed`, `outside` — which are
+  asserted to partition the round, so the scoped counts are auditable against the
+  round's total. `excludedGaps` names by id what a scoped document leaves out.
+- **A `make check` gate on the census the attribution rests on**
+  ([scripts/lib/role_census.py](scripts/lib/role_census.py), §5c) — the pinned
+  shape of `de.gematik.isik 5.1.3` (32 statements, 10 Akteure, 22 Rollen, 50
+  edges, 48 `SHALL`, 2 `MAY`, both named in full, and each Akteur's own import
+  count) and of suite 3.0.9 (203 features, 15 carrying no Rolle, 12 carrying more
+  than one, 546 selections over the 188 that do), asserted against a built index.
+  The graph is upstream's, so a renamed Rolle or a dropped `_imports` expectation
+  would otherwise change every scoped verdict silently — a missing expectation
+  reads as "unstated" and a renamed Rolle as `dangling`, both recorded, neither
+  failing anything. A mismatch is reported as "re-measure before relying on a
+  scoped report", not as a defect of either side. An index that predates the
+  graph, or a host that has not run `make packages`, skips.
+- **`documents` in `gap-analysis.json`** — every file of the set, named by the
+  generator before it writes any of them, so
+  [scripts/80-gap-report.sh](scripts/80-gap-report.sh) knows exactly what to
+  credential-scan and record in `analysis/MANIFEST.txt`. A scoped report left
+  behind by an earlier round with a different selection is reported, not silently
+  certified as part of this one and not deleted.
+
+### Changed
+
+- **The scenario heap is a property of the pinned suite, and a round configured
+  below it is now refused** (`suite_min_heap_gib()` in
+  [scripts/lib.sh](scripts/lib.sh), [scripts/00-preflight.sh](scripts/00-preflight.sh)
+  §10, [.env.example](.env.example)). Measured, on the same 16 vCPU / 62 GiB host:
+  suite **3.0.9**'s Stufe 5 — 1 233 cases against 2.7.0's 895 — exhausts
+  `TESTSUITE_HEAP_MAX=16g`, the value 2.7.0 completes inside. Progress fell from
+  ~1 600 to ~40 log lines per two-minute interval, the first `OutOfMemoryError`
+  appeared **42 minutes** in carrying an Rbel frame
+  (`AbstractJacksonConverter.convertArray`), and the level was stopped at 48
+  minutes; relaunched at **32g** under the same `RUN_ID` it executed all 1 233
+  cases in **2 407 s** with zero `OutOfMemoryError`, the `Connect` variant taking a
+  further 108 s. No value between 16g and 32g has been run on either suite, so 16g
+  is the largest value *known to fail* on 3.0.9 rather than a near miss. The two
+  measured values now live in one function, `make preflight` **stops** a round whose
+  heap is below the one that applies — the cost of learning it the other way is the
+  level, since a timed-out run produces no archive — and the RAM floor it warns at
+  is derived from the same number instead of restated: the heap plus about 8 GiB
+  for IRIS, the Web Gateway and the host, plus 2 GiB for a `Connect` round. That
+  reproduces the 24 and 26 GiB this script always asked for at 16g, and gives 40
+  and 42 at 32g. The shipped default stays `16g`, matching the shipped
+  `TESTSUITE_VERSION=2.7.0`; the two settings move together.
+- **`CONNECT_ENABLE` is now tri-state and defaults to `auto`**
+  ([.env.example](.env.example) §7, [scripts/lib.sh](scripts/lib.sh),
+  [scripts/00-preflight.sh](scripts/00-preflight.sh) §11) — `auto` runs the module
+  unless the host cannot support it, `true` requires it, `false` excludes it. The
+  hardware floor is **the round's own memory floor plus 2 GiB, and 26 GiB of free
+  disk** — 42 GiB of RAM with the 3.x suite that is the only generation carrying
+  the module — and it is now
+  enforced rather than warned about: under `true` the round stops before any
+  container starts, naming the shortfall; under `auto` the module is dropped,
+  loudly, with the reason recorded in `run/connect-unsupported.json` and carried
+  into `run.json` and every report. `make test-connect` is always treated as
+  `true`, because naming that invocation is an explicit request.
+- **The pinned suite is now part of the same decision**
+  ([scripts/00-preflight.sh](scripts/00-preflight.sh) §11) — the `Connect` module
+  exists in suite generation **3.x only**, so a round pinning a 2.x
+  `TESTSUITE_VERSION` has no `@Connect` case to measure and no Tiger configuration
+  here to measure it with. Preflight now applies the hardware rule to that case
+  too: `true` stops the round, `auto` drops the module and records why. Without
+  this, the new `auto` default on the shipped `.env.example` — which pins 2.7.0 —
+  stopped `make up` mid-stage on a missing template, for a decision the operator
+  never made. Both suppression records now carry a `cause` field (`hardware`,
+  `suite`), and `connect_absent_reason()` / the new `connect_absent_cleared_by()`
+  in [scripts/lib.sh](scripts/lib.sh) quote the record instead of asserting a
+  cause, so no message claims a memory shortfall for a round that had enough. The
+  suite case is logged rather than warned about: a 2.x suite's Stufe 5 scope is
+  complete without the module, because that suite carries none of its cases.
+- **Every derived document states the role assumption and its provenance** —
+  `analysis/results.md` §1 before any count, `GAP-ANALYSIS*.md` §1.1,
+  `CASE-EVIDENCE.md` §1.1 and a **Bears on** cell per case. Provenance is one of
+  `default-all`, `selected`, `declared`, `selected-and-contradicted`; a
+  declaration that contradicts the selection does not override it, because a
+  system that omitted a Rolle from `instantiates` would otherwise excuse itself
+  from exactly the tests that would have found it missing. All of this wording
+  comes from one module in both languages, so the German results presentation and
+  the English developer documents cannot drift apart.
+- **`run.json` carries `roleSelection`** — the resolver's whole output embedded
+  rather than referenced, including the catalogue the names were resolved against,
+  so the file stays the self-contained provenance record it is elsewhere.
+- Documentation: a new role-selection section in
+  [docs/en/06-execution.md](docs/en/06-execution.md), the report set and the
+  per-Akteur documents in [docs/en/07-reports.md](docs/en/07-reports.md), the
+  `auto` default and the enforced floors in
+  [docs/en/08-connect.md](docs/en/08-connect.md),
+  [docs/en/02-setup.md](docs/en/02-setup.md), [README.md](README.md) and
+  [INSTALL.md](INSTALL.md), and the attribution's own limits — the 15 indexed
+  features no Rolle imports, the two `MAY` edges, what an `unattributed` verdict
+  does and does not say — in
+  [docs/en/09-known-limitations.md](docs/en/09-known-limitations.md).
+- German regulatory documentation, written against the generator's own German
+  strings rather than translated from the English, so the authored text and the
+  generated reports use one wording: the Akteur/Rolle concept, the declaration
+  test and the `auto` default in
+  [docs/de/01-uebersicht.md](docs/de/01-uebersicht.md), the three pre-start
+  substeps and the enforced floor in
+  [docs/de/02-bestaetigungsverfahren.md](docs/de/02-bestaetigungsverfahren.md),
+  and the role assumption before any count, the documents per Akteur and the
+  manifest rule in [docs/de/03-ergebnisse.md](docs/de/03-ergebnisse.md).
+- **`remote-lab/` is ignored whole** ([.gitignore](.gitignore)) — the directory an
+  operator keeps their own rig's access details in. The private key and the
+  licence key dropped beside it were already covered by pattern; the host's
+  *address* was not, and it is the part a reader of a tooling repository cannot
+  interpret: not a secret, but not reproducible by anyone else either. This is the
+  same rule `make check` §8 enforces from the other side when it refuses a tracked
+  remote shell invocation.
+
+### Fixed
+
+- **`make check` reported an unrendered Tiger configuration as a broken test-data
+  corpus** ([scripts/lib/build_testdata.py](scripts/lib/build_testdata.py),
+  [scripts/99-check.sh](scripts/99-check.sh) §5b). The renderer reads this
+  project's `zz-upstream-key-defects*.yaml` overlays as the Tiger configuration
+  declares them, and only the *rendered* configuration under `run/tiger` was
+  accepted — which no tree has before a round is rendered. `make check` renders
+  into a temporary tree on purpose, so on a host that had run `make packages` but
+  not yet `make up`, every Stufe 3 body carrying `{{data.atc-code-version}}` — a
+  key only the Stufe 3 overlay defines, Stufe 5 having its own — rendered as an
+  unresolved placeholder. Three checks then failed at once: 49 of 56 resources
+  rendered, the Stufe 3 assertion coverage, and four Stufe 3 search criteria
+  reported as *matches no seeded resource* because no `Medication` resource
+  existed. That is the exact misattribution this rig exists to prevent, in the
+  rig's own self-check: an absent prerequisite presented as a defect of the
+  corpus. `--suite-config` and `--staged-testdata` now accept either the
+  rendered configuration and staged tree of a round, or the `*.yaml.tmpl`
+  templates and the authored `testdata/` tree they are produced from; §5b names
+  the latter. The two are equivalent by construction, not approximations: an
+  overlay's `filename`/`baseKey` pair contains no `@NAME@` placeholder and is
+  carried through verbatim, and `30-render-config.sh` stages the file with `cp`.
+  The templates are read with `load_basekeys()` from
+  [scripts/lib/extract_requirements.py](scripts/lib/extract_requirements.py), the
+  same reader the requirement extractor uses, so *loaded under this `baseKey`*
+  means one thing across the repository. Verified on the lab against suite 2.7.0:
+  Stufe 3 goes from 49 rendered resources and three failures to 56 resources,
+  `EXACT 122/122  ELEMENT 194/194  LITERAL 166/166`, and 28/28 reference plus
+  33/33 criterion requirements satisfied. A round was never affected —
+  `50-seed.sh` runs after `30-render-config.sh` and reads the rendered
+  configuration, which is still preferred wherever it exists.
+- **A role tag written as the statement's name resolved to nothing, so two
+  features were attributed to no Rolle**
+  ([gap-analysis/build_index.py](gap-analysis/build_index.py),
+  [scripts/lib/role_selection.py](scripts/lib/role_selection.py)). Feature role
+  tags were matched against the canonical's last segment and against the same
+  without the `ISiKCapabilityStatement` prefix. Suite 2.7.0 tags two features
+  `@ISiKCapabilityISiKCapabilityStatementTerminologieRolle`, which is the
+  statement's `name` — upstream ships it with the prefix doubled and interleaved,
+  so no prefix-stripping reduces it to the canonical's `TerminologieRolle`. Both
+  features therefore resolved to nothing: a 2.7.0 round attributed no feature at
+  all to the Terminologie Rolle, and every Akteur importing it was reported
+  against two fewer features than it requires. The index said so in a note, which
+  is why this was found, but a note is not an attribution. A statement's `name`
+  is now a third form the resolver accepts, consulted after both canonical forms
+  and only where it names exactly one statement; a name that names several
+  resolves nothing and the note now distinguishes "matches nothing" from "names
+  more than one", which are different problems with different remedies. The same
+  name is also accepted from the operator in `ISIK_ROLES` / `--roles`, since the
+  catalogue and the published implementation guide both display it, and `make
+  roles` now lists the `CapabilityStatement`s no Akteur imports under their own
+  heading instead of counting them among the Rollen. Verified against suite
+  3.0.9, which tags by canonical throughout: attribution byte-identical, no new
+  notes.
+- **A round could print two irreconcilable Rollen counts in one document**
+  ([gap-analysis/build_index.py](gap-analysis/build_index.py),
+  [scripts/lib/role_selection.py](scripts/lib/role_selection.py),
+  [scripts/lib/role_census.py](scripts/lib/role_census.py),
+  [gap-analysis/gap_report.py](gap-analysis/gap_report.py)). The index's `rollen`
+  map holds every non-Akteur `CapabilityStatement` of the loaded packages, which
+  is the right structure — a selection has to be able to look one up by
+  canonical — but it was also counted as the number of Rollen. Under suite 2.7.0
+  the five ISiK Stufe 3 module packages contribute seven statements that import
+  nothing and are imported by nothing, because ISiK 3 has no Akteur/Rolle model
+  at all. Round 1 therefore published "Akteur/Rolle catalogue (11 Akteure, 30
+  Rollen)" and "17 of the 23 Rollen in scope" in the same document, with nothing
+  in it to reconcile 30 against 23. A Rolle is now consistently *a statement an
+  Akteur imports*: the catalogue row states the imported count and, separately,
+  how many further statements no Akteur imports; `build_index.py` lists them
+  under `conformance.roleGraph.rollenUnreferenced` with a note naming each;
+  `gap-analysis.json` splits the figure into `roleAttribution.rollenInGraph` and
+  `rollenUnreferencedInGraph`, so the machine-readable record cannot contradict
+  the document generated beside it; and `make check` §5c pins both figures, so a
+  statement becoming referenced upstream is caught either way. No verdict changes — the scope was always
+  resolved over the imported set, which is where the 23 came from. Verified
+  against suite 3.0.9, where 10 + 22 = 32 and nothing is unreferenced: counts
+  and `--verify` unchanged.
+- **The step-kind census was pinned to one test suite version, so every other
+  version reported itself as a broken classification table**
+  ([gap-analysis/build_index.py](gap-analysis/build_index.py)). Each entry in
+  `STEP_KINDS` carried one `expected` occurrence count, measured on suite 2.7.0.
+  A 3.0.9 round therefore drifted on 30 of 30 kinds, and §6.2 of its gap
+  analysis printed, above a sound attribution, that "the classification table
+  and the feature corpus have diverged, so some categories may be wrong or
+  empty". Suite generations are disjoint in scope — 2.x carries ISiK Stufe 3 and
+  Stufe 5, 3.x dropped Stufe 3 and added Connect — so no single census can
+  describe both. `STEP_KIND_CENSUS` now holds one census per version (2.7.0
+  derived from the table, 3.0.9 measured on 203 features / 4583 steps of image
+  `sha256:7e15822f06c2`), the round is checked against the census of the version
+  it pinned, and a version with no recorded census is **not** compared against
+  another's: the index records one note saying so, `stepKindCensus.recorded` is
+  `false`, every `expectedOccurrences` is `null` rather than a foreign number,
+  and `--verify` fails rather than passing on an assertion it cannot make.
+  Verified on the lab: a 3.0.9 round goes from 30 drift notes to none and
+  `build_index.py --verify` exits 0.
+- **A round that asked for no package parity comparison reported one as missing
+  evidence** ([scripts/70-collect-report.sh](scripts/70-collect-report.sh)).
+  `vendor/packages/PARITY.txt` and `PARITY-DETAIL.txt` compare the loaded
+  package payloads against the ones Simplifier publishes, and
+  `20-fetch-packages.sh` writes them on the `PACKAGE_SOURCE=simplifier` route
+  only — on any other route there is no second copy of the bytes to compare, and
+  it removes a stale pair so none can be read as the round's own. The collector
+  copied both unconditionally, so every `refv` round ended with two
+  `WARN provenance missing` lines for a comparison it had never asked for. The
+  copy is now guarded on the configuration in both directions: on the
+  `simplifier` route a missing pair still warns, because there it is this
+  round's evidence; on any other route the bundle carries
+  `provenance/packages/PARITY-NOT-APPLICABLE.txt`, which states the route, why
+  no comparison exists, and that `MANIFEST.txt` records what was loaded by
+  sha256 regardless. A guard on the file alone would have silenced the one case
+  that matters.
+- **The gap analysis explained its unattributed defects with facts of one suite
+  version, under every suite version**
+  ([gap-analysis/gap_report.py](gap-analysis/gap_report.py)). Both the scoped
+  reports (§1.1) and the consolidated one named the Connect and Labor modules as
+  the features that carry no role tag. That is true of suite 3.0.9, where 15 of
+  203 features are untagged and those two modules account for all of them; it is
+  false of suite 2.7.0, where 188 of 220 are untagged, the entire Stufe 3 corpus
+  carries no role tag, and no Connect feature exists at all. Both documents now
+  read the figure from the round's own role resolution
+  (`selection["reach"]`) and keep only the reason, which holds for any pin:
+  upstream tags a feature with a Rolle where ISiK states that requirement against
+  one, and states the rest in the specification prose or in a support module. The
+  counts, the attribution verdicts and the gap list itself were never affected —
+  the sentence was prose beside them.
+
 ## 1.1.0 — 2026-11-16
 
 The ISiK Stufe 5 module `Connect` is the only one that authenticates for itself,

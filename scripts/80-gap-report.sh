@@ -137,10 +137,44 @@ fi
 # records it, so a document that failed is not certified by the bundle's own
 # integrity check. The generator quotes a resolved request step only to read it,
 # never to print it, so this is expected to pass and is here to keep it true.
-assert_no_published_credentials "$GAP_MD" "$GAP_JSON" \
-  || die "GAP-ANALYSIS.md or gap-analysis.json carries a credential this round
-  generated. Both are still on disk and neither is recorded in the bundle
-  manifest; see the paths above and gap_report.py's handling of resolved steps."
+gap_documents() {
+  # Every file this invocation of the generator wrote, as the generator itself
+  # named them: the consolidated pair, then one pair per Akteur the round was
+  # read against. Read out of the document rather than globbed - a glob over the
+  # bundle root would also match a scoped report left behind by an earlier round
+  # with a different selection, and this is the list that decides what gets
+  # credential-scanned and recorded in the manifest.
+  #
+  # The fallback is the consolidated pair, so a bundle whose JSON predates the
+  # `documents` key is handled exactly as before rather than left unchecked.
+  python3 - "$GAP_JSON" <<'PY'
+import json
+import sys
+
+try:
+    doc = json.load(open(sys.argv[1], encoding="utf-8"))
+    names = doc.get("documents") or []
+except Exception:
+    names = []
+for name in names or ["GAP-ANALYSIS.md", "gap-analysis.json"]:
+    # Printed one per line and refused if it is a path: these names are used to
+    # address files inside the bundle, and nothing outside it.
+    if name and "/" not in name:
+        print(name)
+PY
+}
+
+GAP_DOCS=()
+while IFS= read -r gap_doc_name; do
+  [[ -n "$gap_doc_name" && -f "${GAP_RUN_DIR}/${gap_doc_name}" ]] \
+    && GAP_DOCS+=("${GAP_RUN_DIR}/${gap_doc_name}")
+done < <(gap_documents)
+
+assert_no_published_credentials "${GAP_DOCS[@]}" \
+  || die "GAP-ANALYSIS.md, gap-analysis.json or one of this round's per-Akteur
+  reports carries a credential this round generated. All are still on disk and
+  none is recorded in the bundle manifest; see the paths above and gap_report.py's
+  handling of resolved steps."
 
 # -----------------------------------------------------------------------------
 # 4. Keep the bundle manifest honest
@@ -150,12 +184,45 @@ assert_no_published_credentials "$GAP_MD" "$GAP_JSON" \
 # why and how. The failure branch is only reachable when this script is run by
 # hand on a bundle that never had `make report` complete. Not fatal: the gap
 # analysis is still correct, it is just not covered by the integrity check.
-amend_bundle_manifest "$GAP_RUN_DIR" GAP-ANALYSIS.md gap-analysis.json \
+#
+# Every document of the set is recorded, not only the consolidated pair: a
+# per-Akteur report that an inspector found at the bundle root with no manifest
+# entry is indistinguishable from a file somebody added after the fact.
+gap_doc_names=()
+for gap_doc_name in "${GAP_DOCS[@]}"; do
+  gap_doc_names+=("$(basename "$gap_doc_name")")
+done
+amend_bundle_manifest "$GAP_RUN_DIR" "${gap_doc_names[@]}" \
   || warn "analysis/MANIFEST.txt does not exist, so GAP-ANALYSIS.md is outside the
   bundle's integrity check. Run 'make report RUN_ID=$(run_id)' to rebuild it."
 
 ok "wrote ${GAP_MD#$REPO_ROOT/}"
 log "and ${GAP_JSON#$REPO_ROOT/} (machine-readable, for diffing two rounds)"
+if (( ${#GAP_DOCS[@]} > 2 )); then
+  log "and $(( (${#GAP_DOCS[@]} - 2) / 2 )) per-Akteur report pair(s), listed in
+  gap-analysis.json under 'documents'"
+fi
+
+# A scoped report from an earlier round, left at the bundle root after a re-run
+# with a narrower selection, would state a scope this round did not measure. It
+# is reported rather than deleted: this script does not remove files from a
+# sealed bundle, and the operator has to decide whether the older document is
+# still wanted.
+gap_stale=()
+for gap_doc_name in "$GAP_RUN_DIR"/GAP-ANALYSIS-*.md \
+                    "$GAP_RUN_DIR"/gap-analysis-*.json; do
+  [[ -f "$gap_doc_name" ]] || continue
+  printf '%s\n' "${GAP_DOCS[@]}" | grep -qxF "$gap_doc_name" \
+    || gap_stale+=("$(basename "$gap_doc_name")")
+done
+if (( ${#gap_stale[@]} > 0 )); then
+  warn "the bundle root holds ${#gap_stale[@]} scoped gap report(s) this run did not
+  write: ${gap_stale[*]}
+  They were generated for a different role selection, so they describe a scope
+  this round was not read against. Nothing was deleted and no manifest entry of
+  theirs was touched; remove them, or re-generate with the selection they belong
+  to. gap-analysis.json under 'documents' names the set that is current."
+fi
 
 # What to do with it, stated in the terms of this project: the document is a work
 # list, and the count that matters is the deduplicated defect count, not the

@@ -29,14 +29,18 @@ reports/<run-id>/
   analysis/MANIFEST.txt                  SHA-256 über jede Datei des Datensatzes
   GAP-ANALYSIS.md                        die Lückenanalyse für die Produktentwicklung
   gap-analysis.json                      dasselbe, maschinenlesbar, für Vergleiche
+  GAP-ANALYSIS-<Akteur>.md               dieselben Lücken, gegen einen Akteur gewichtet
+  gap-analysis-<Akteur>.json             dasselbe, maschinenlesbar
   CASE-EVIDENCE.md                       deren Anhang, eine Klausel je fehlgeschlagenem Fall
   case-evidence.json                     dasselbe, maschinenlesbar, für Vergleiche
   stufe3/official/*.zip                  unverändert, wie die Suite sie geschrieben hat
   stufe3/official/SHA256SUMS             deren Prüfsummen, wie empfangen
   stufe3/official/extracted/…            der wörtliche Auszug beider Archive
   stufe3/run.json, run.log
+  stufe3/sut-capabilitystatement.json    die Selbstauskunft des Prüfgegenstands, vor dem Lauf erhoben
+  stufe3/role-selection.json             die aufgelöste Rollenauswahl dieses Laufs
   stufe5/…
-  connect/…                              nur bei CONNECT_ENABLE=true, siehe unten
+  connect/…                              nur bei einem Lauf des Moduls Connect; gleicher Aufbau
   provenance/                            alles, was das Ergebnis erklärt
 ```
 
@@ -69,8 +73,9 @@ abgeglichen werden kann.
 ### Ein Verzeichnis je Lauf, nicht je Stufe
 
 Jeder Containerstart der Testsuite legt sein eigenes Verzeichnis an, benannt nach dem
-Lauf und nicht nach der Stufe: `stufe3/`, `stufe5/` und — nur bei
-`CONNECT_ENABLE=true` — `connect/`. Jedes Verzeichnis enthält genau das, was *dieser*
+Lauf und nicht nach der Stufe: `stufe3/`, `stufe5/` und — sofern das Modul
+`Connect` ein zweites Mal gegen echte Zugriffstoken gemessen wurde, der Regelfall —
+`connect/`. Jedes Verzeichnis enthält genau das, was *dieser*
 Lauf gemessen hat, und `run.json` jedes Verzeichnisses nennt im Feld `scopePartition`,
 welchen Teil des Umfangs der Lauf abgedeckt hat:
 
@@ -106,6 +111,76 @@ zweite Einreichung. Sie ist an vier Stellen des Datensatzes nachzulesen:
 | `CASE-EVIDENCE.md` | liest den Austausch jedes Falls aus dem Archiv, das sein `measuredIn` benennt — weshalb eine Klausel des Moduls `Connect` eine Anfrage mit Bearer Token wiedergibt, eine Klausel des Moduls `Basis` dagegen eine mit dem Basic-Zugangsdatum der Route |
 
 ## Wie ein Ergebnis zu lesen ist
+
+### Abschnitt 1 nennt die angenommene Rolle vor jeder Zahl
+
+ISiK formuliert seine Anforderungen gegenüber einer *Rolle* und bindet die
+Bestätigung an einen *Akteur*. Derselbe fehlgeschlagene Testfall ist deshalb für
+einen Akteur ein blockierender Mangel und für einen anderen ohne Belang: ein
+Akteur, der eine Rolle mit `MAY` importiert, muss sie nicht erbringen. Wer die
+Umfangsabstimmung erreicht, ohne erfahren zu haben, welcher Akteur angenommen
+wurde, hat Zahlen erhalten, aus denen sich keine Handlung ableiten lässt. Die
+Angabe steht daher in Abschnitt 1, **vor** allen Zählungen, unter der Überschrift
+„Angenommene Rolle (Akteur / Rolle)“.
+
+Sie nennt die angeforderte Auswahl, deren **Herkunft** — einen der vier Werte
+`default-all`, `selected`, `declared`, `selected-and-contradicted`, ausgeschrieben
+und nicht als Schlüssel —, jeden Akteur mit den Rollen, die er importiert, und mit
+welcher Stärke er sie importiert, sowie Datei und Schlüssel, aus denen die Auswahl
+gelesen wurde.
+
+In einer eigenen Zeile nennt sie ferner, **welcher Teil dieses Prüfumfangs von
+der gepinnten Testsuite überhaupt gemessen wird**: wie viele ihrer Feature-Dateien
+eine Rolle des Umfangs tragen, wie viele Rollen des Umfangs von keiner
+Feature-Datei getragen werden und wie viele Feature-Dateien überhaupt keine Rolle
+tragen. Der Prüfumfang ist eine Eigenschaft der Spezifikation, das Gemessene eine
+Eigenschaft der Testsuite; beide Mengen sind nicht dieselbe. Unter der Testsuite
+2.7.0 liegen sie weit auseinander: 32 ihrer 220 Feature-Dateien tragen eine Rolle,
+alle 32 in Stufe 5, und 2 der 11 Akteure sowie 16 der 23 Rollen, die
+`de.gematik.isik 5.1.2` definiert, werden von keiner Feature-Datei getragen —
+ebenso alle sieben `CapabilityStatement`s dieses Paketstands, die kein Akteur
+importiert. Ein auf einen solchen Akteur
+bezogener Bericht wiese keine Befunde aus — **weil nichts ihn berührte**, nicht
+weil er erfüllt wäre. Diese Zeile ist es, die beides unterscheidbar hält; `make
+roles` weist dieselben Einträge bereits vor der Wahl eines Umfangs aus und nicht
+erst, wenn ein Bericht vorliegt.
+
+Der Wortlaut dieser Angabe ist nicht hier verfasst. Er liegt in
+`scripts/lib/role_selection.py` und wird von dort in beiden Sprachen
+ausgegeben — die Berichte tragen die englische Fassung, weil das eingereichte
+Archiv und die Zitate in es hinein englischsprachig sind, und die deutsche
+Fassung ist Wort für Wort die, die dieses Dokument wiedergibt. Sie ist jederzeit
+nachzudrucken und damit gegen diesen Abschnitt zu prüfen:
+
+```sh
+python3 scripts/lib/role_selection.py --assumption de
+```
+
+Wurden nicht alle Archive eines Durchgangs gegen dieselbe Annahme gelesen — etwa
+weil `make test-stufe5 ROLES=…` und `make test-connect` zwei getrennte Aufrufe mit
+unterschiedlicher Auswahl waren —, so wird dies **berichtet und nicht
+zusammengeführt**: die Tabelle nennt die *weiteste* der Annahmen und ausdrücklich
+nicht die des Durchgangs, und Abschnitt 7 führt die Annahme jedes Archivs einzeln
+auf. Ein einziger Satz über den Durchgang wäre in diesem Fall für keines der
+beiden Archive wahr.
+
+Ein älterer Durchgang, der überhaupt keine Annahme verzeichnet, wird nicht
+stillschweigend als unbeschränkt dargestellt. Der Abschnitt stellt dann fest, dass
+der Durchgang keine Annahme führt, dass jede Zahl darunter folglich eine Zählung
+von Testfällen der Suite ist und keine Aussage über die Anforderungen eines
+Akteurs, und dass ein erneuter Durchgang die Berichterstattung ändert, an der
+Messung selbst aber nichts.
+
+Verstößt die Selbstauskunft des Prüfgegenstands gegen die Deklarationsanforderung,
+führt Abschnitt 1 diese Befunde unter ihren Anforderungscodes auf, jeweils mit der
+zitierten Anforderung und dem beobachteten Sachverhalt. Weshalb diese Prüfung hier
+und nicht im offiziellen Bericht stattfindet, steht in
+[01-uebersicht.md](01-uebersicht.md#die-selbstauskunft-des-prüfgegenstands-wird-mitgeprüft).
+
+**Die Annahme schränkt den gemessenen Umfang nicht ein.** Ausgeführt wurde in
+jedem Fall der vollständige Umfang der Stufe; die Annahme entscheidet
+ausschließlich darüber, wie die Befunde gewichtet werden. Die Zahlen in Abschnitt
+2 und 3 sind daher von der Auswahl unabhängig.
 
 ### Die maßgebliche Bezugsgröße
 
@@ -289,6 +364,20 @@ Konformitätsmangel des Prüfgegenstands.** Die Fälle und ihre Zuordnung sind i
 [02-bestaetigungsverfahren.md](02-bestaetigungsverfahren.md#am-paketsatz-vom-ladevorgang-von-iris-erzwungen)
 aufgeführt; der vollständige Nachweis mit Begründung je Änderung steht in
 `provenance/package-plan.json`.
+
+**Ein Vergleich der geladenen Paketbytes gegen die veröffentlichten
+(`provenance/packages/PARITY.txt`) liegt nur dann vor, wenn der Durchgang ihn
+erheben konnte.** Er setzt zwei Exemplare derselben Bytes voraus und entsteht
+daher ausschließlich auf dem Bezugsweg `PACKAGE_SOURCE=simplifier`. Auf jedem
+anderen Weg stammen die Pakete aus der Nutzlast des Referenzvalidators im Abbild
+der Testsuite; ein zweiter Bezug findet nicht statt, es gibt nichts zu
+vergleichen, und der Durchgang behauptet keinen Vergleich. Der Datensatz trägt in
+diesem Fall `provenance/packages/PARITY-NOT-APPLICABLE.txt` und benennt dort den
+Bezugsweg und den Grund. **Das ist das Fehlen eines Vergleichs und nicht ein
+ungeprüfter Paketsatz:** was geladen wurde, weist
+`provenance/packages/MANIFEST.txt` je Paketarchiv mit SHA-256 nach, und zwar auf
+jedem Bezugsweg. Genau eine der beiden Dateien liegt vor, damit eine prüfende
+Stelle, die den Vergleich sucht, nicht auf Schweigen trifft.
 
 ### Selbstprüfung
 
@@ -504,6 +593,66 @@ solche Einträge und benennt ihr Vorgängerszenario; sie sind zuerst über diese
 diagnostizieren. Dies ist eine Eigenschaft des Werkzeugs, kein Mangel, und wird von
 diesem Projekt nicht geändert.
 
+### Ein Dokument je Akteur, aus einer einzigen Messung
+
+Eine Lücke ist ein Mangel des Prüfgegenstands; ob sie etwas **blockiert**, ist eine
+Aussage über einen Akteur. Die Rolle, die eine Anforderung erhebt, ist mit der
+Feature-Datei indiziert, die sie prüft; jeder Eintrag führt daher die Rollen, auf
+die er sich bezieht, die Akteure, die diese Rollen mit `SHALL` importieren, und die
+Akteure, die sie mit `MAY` importieren. **Es wird nichts erneut gemessen.** Die
+Dokumente je Akteur enthalten dieselben Einträge mit denselben Kennungen aus
+derselben Messung, nur anders gewichtet.
+
+| Einordnung je Betrachtung | Bedeutung |
+|---|---|
+| `blocking` | eine Rolle, die dieser Akteur mit `SHALL` importiert, fordert dies |
+| `optional` | nur eine mit `MAY` importierte Rolle — ein Mangel, aber keiner, der die Bestätigung dieses Akteurs hindert |
+| `outside` | der Eintrag bezieht sich auf Rollen, von denen keine zu diesem Akteur gehört |
+| `unattributed` | die Feature-Dateien, aus denen er hervorgeht, tragen überhaupt keine Rolle |
+
+Die vier Einordnungen **zerlegen den Durchgang vollständig** — jeder Eintrag des
+konsolidierten Dokuments erhält in jeder Betrachtung genau eine —, und genau das
+macht die Zahlen je Akteur gegen die Gesamtzahl des Durchgangs nachprüfbar.
+
+`unattributed` ist die Einordnung, die nicht verschwinden darf. In
+`de.gematik.isik 5.1.3` wird von 188 indizierten Feature-Dateien **keine Rolle**
+für 15 erhoben (7 `Connect`, 8 `Labor`). Eine Sammlung von Dokumenten je Akteur
+allein würde jede Lücke dieser 15 Dateien stillschweigend fallen lassen. Deshalb
+ist dies eine ausgewiesene Einordnung und keine Auslassung: jedes Dokument je
+Akteur nennt in Abschnitt 1.1, wie viele Lücken und fehlgeschlagenen Fälle sich auf
+keinen Akteur beziehen, und benennt `GAP-ANALYSIS.md` als das Dokument, das sie
+unter denselben Kennungen führt.
+
+**Welche Dokumente geschrieben werden**, folgt allein aus der Auswahl:
+
+| Betrachtungen der Auswahl | Geschrieben wird |
+|---|---|
+| zwei oder mehr Akteure (auch die Vorgabe, also alle Akteure) | `GAP-ANALYSIS.md` sowie je Akteur ein `GAP-ANALYSIS-<Akteur>.md`, jeweils mit der zugehörigen `.json` |
+| genau ein Akteur oder genau eine direkt benannte Rolle | `GAP-ANALYSIS.md` allein — es ist bereits gegen diese Betrachtung geschrieben, und ein zweites Dokument wäre derselbe Bericht ohne die Lücken, die sich auf keinen Akteur beziehen, also ein Verlust und keine Sicht |
+
+Dokumente werden je Akteur erzeugt, niemals zusätzlich je Rolle: ein Dokument je
+Akteur *und* je Rolle würde eine einzelne Lücke in bis zu zehn Dokumenten unter
+zehn Überschriften veröffentlichen, was keine Zerlegung mehr wäre. Eine Rolle
+erhält nur dann ein eigenes Dokument, wenn eine Rolle direkt benannt und kein
+Akteur ausgewählt wurde.
+
+Für eine prüfende Stelle sind an dieser Ordnung zwei Punkte wesentlich:
+
+* **Die Spalten der Akteure dürfen nicht addiert werden.** Das konsolidierte
+  Dokument führt je Akteur eine Zeile und stellt dies ausdrücklich fest: die
+  Importabschlüsse der Akteure überschneiden sich, eine von vier Akteuren
+  geforderte Lücke wird also in vier Zeilen gezählt. Die Summe der Zeilen ist
+  keine Gesamtzahl des Durchgangs.
+* **Die Kennungen sind stabil.** Sie werden einmal im konsolidierten Dokument
+  vergeben und sind in jedem Dokument je Akteur **dieselben**. `GAP-017` bezeichnet
+  denselben Mangel, wo immer er gelesen wird.
+
+Die Befunde zur Rollendeklaration des Prüfgegenstands stehen in Abschnitt 4.1 als
+`DECL-nnn`, jeweils mit der verletzten Anforderung und dem beobachteten
+Sachverhalt. Sie sind **aus der Lückenzählung und aus der Selbstabrechnung
+herausgenommen**, denn kein Szenario des offiziellen Berichts erhebt sie; sie
+mitzuzählen würde die Abrechnung gegen den offiziellen Bericht zerstören.
+
 ### Der Anhang `CASE-EVIDENCE.md`
 
 Die Lückenanalyse ist absichtlich zusammengefasst: sie führt einen Eintrag je
@@ -531,6 +680,18 @@ zitiert; Abschnitt 1 des Dokuments weist darauf hin, Abschnitt 5 trennt diese
 Fälle von denjenigen mit tatsächlich leerem Verkehrsprotokoll. Gemessen am
 schlanken Archiv des Durchgangs K am 2026-11-12: 41 Klauseln, 0 Austausche.
 
+Der Anhang trägt dieselbe Rollenbetrachtung wie das Dokument, zu dem er gehört.
+Sein Abschnitt 1.1 wiederholt die Rollenaussage des Durchgangs im selben erzeugten
+Wortlaut, und jede Klausel führt ein Feld **Bears on**: die Rollen, gegen die der
+Fall gemessen wurde, namentlich, dazu die Anzahl der Akteure, für die er
+blockierend ist, und die Anzahl derjenigen, für die er nur `MAY` ist — oder die
+ausdrückliche Feststellung, dass die Feature-Datei keine Rolle trägt und der Fall
+sich auf keinen Akteur bezieht. Die Akteure werden gezählt und nicht aufgeführt;
+namentlich nennt sie `GAP-ANALYSIS.md` unter derselben Kennung. Die
+maschinenlesbare Fassung zitiert `roleAssumption` und `roleAttribution` aus
+`gap-analysis.json`, statt sie neu abzuleiten; der Anhang kann daher keine
+Betrachtung behaupten, die sein übergeordnetes Dokument nicht trägt.
+
 Für eine prüfende Stelle ist er ohne Bedeutung. Er wird hier nur deshalb
 aufgeführt, weil er im Wurzelverzeichnis des Datensatzes liegt und in
 `analysis/MANIFEST.txt` geführt wird.
@@ -548,6 +709,22 @@ Alle Schritte sind reine Funktionen der Archive und der abgeleiteten Anforderung
 und lassen die Archive unberührt. Sie können auf einem anderen Rechner aus einem
 archivierten Datensatz erneut ausgeführt und ihre Ausgabe zwischen Durchgängen
 verglichen werden.
+
+Jeder Lauf trägt die von ihm geschriebenen Dateien in `analysis/MANIFEST.txt`
+nach: ein vorhandener Eintrag desselben Pfades wird zuvor entfernt und die Liste
+neu sortiert. Erneutes Erzeugen aktualisiert damit die Prüfsummen, statt veraltete
+anzuhäufen, und `sha256sum -c` findet im Wurzelverzeichnis des Datensatzes keine
+ungeführte Datei — was genau das Erscheinungsbild einer Manipulation wäre.
+
+Welche Dateien das sind, entnimmt der Lauf dem Feld `documents` in
+`gap-analysis.json`, das der Erzeuger schreibt, bevor er irgendetwas anderes
+schreibt — **nicht** einem Suchmuster über das Wurzelverzeichnis. Ein Suchmuster
+würde auch ein Dokument je Akteur erfassen, das ein früherer Durchgang unter einer
+anderen Rollenauswahl hinterlassen hat, und es als Bestandteil dieses Durchgangs
+beglaubigen. Solche Überbleibsel werden stattdessen **gemeldet**, benannt und
+unverändert belassen: dieses Projekt löscht keine Dateien aus einem versiegelten
+Datensatz, und ob das Dokument einer älteren Betrachtung noch gewünscht ist, ist
+eine Entscheidung der bedienenden Person.
 
 ---
 

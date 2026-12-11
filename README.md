@@ -31,18 +31,51 @@ Per round, in `reports/<run-id>/`:
 | `<variant>/official/test-report.zip` | The **authoritative** Gematik archives, byte-for-byte, one per invocation of the suite — `stufe3/`, `stufe5/` and, when it is enabled, `connect/`. This is what the *Bestätigungsverfahren* is based on and what is uploaded to TITUS |
 | `analysis/results.md` | The cited results document: every claim traced to a path inside those archives |
 | `GAP-ANALYSIS.md` | Per distinct defect: the test step, the FHIR feature and the package that supplies it, expected vs. actual. For product developers, in English |
+| `GAP-ANALYSIS-<Akteur>.md` | The same defects, weighed against one ISiK **Akteur**'s own requirements — one document per Akteur the round was read against, beside the consolidated one |
 | `CASE-EVIDENCE.md` | Its annex, per failing case: the input data used, the output expected and received with both bodies verbatim, and a command that replays the request |
 | `analysis/scenario-verdicts.csv` | One row per test case |
 | `analysis/MANIFEST.txt` | sha256 of every file in the bundle |
-| `provenance/` | Resolved versions and image digests, the seed record, the SUT's own install record, the package manifest, the credentials used, and the version of this rig that produced the round |
+| `provenance/` | Resolved versions and image digests, the seed record, the SUT's own install record, the package manifest, the credentials used, the Akteur/Rolle scope the round was read against and where that scope came from, and the version of this rig that produced the round |
 
 The derived documents are pure functions of the archives and can be regenerated on
 any machine from an archived bundle: `make report` extracts the archives, writes
 `analysis/`, and then chains `gap-report` and `case-evidence`, which derive the
-two developer documents from what it extracted.
+developer documents from what it extracted. The Akteur scope is derived too, from
+the one the round itself recorded, so a re-derivation on another machine reproduces
+the same scoped documents rather than re-deciding what the results mean.
 
 ISiK is designed to be a constantly evolving, moving target, rather than a static set of one-time rules. IRIS for Health is therefore *expected* to fail parts of
 this at times, which is why the gap analysis is a first-class deliverable rather than an appendix.
+
+### Every result is read against an ISiK **Akteur**
+
+ISiK states its requirements against a **Rolle** and confirms an **Akteur** — a
+`CapabilityStatement` that imports a set of Rollen, each with `SHALL` or `MAY`. The
+same failing scenario is therefore a blocking defect for one Akteur and irrelevant
+to another, so a count of gaps means nothing without the Akteur it was counted for.
+
+An import marked `MAY` is where that matters most: a defect measured only in
+features of a `MAY`-imported Rolle does **not** block the Akteur that imports it
+that way, and every report states which of its findings are of that kind rather
+than leaving the reader to weigh them. In the ISiK package set a 3.x suite loads,
+48 of the 50 import edges are `SHALL` and two are `MAY`, both on
+`ISiKCapabilityStatementDokumentenServerAkteur`.
+
+A round read against more than one Akteur produces **one scoped gap analysis per
+Akteur, beside the consolidated `GAP-ANALYSIS.md`** — which carries every gap of
+the round whichever Akteur it bears on, including any measured in feature files
+that carry no Rolle at all and that no scoped report can hold. The per-Akteur
+counts overlap by construction and **must not be added up**: a defect measured in
+features of two Rollen blocks every Akteur that imports either of them.
+
+Pick one with `ISIK_ROLES` in `.env`, or `ROLES=` for a single invocation
+(`make roles` lists the catalogue); leave it unset and every Akteur the loaded
+packages define is assumed. Either way **one round is executed** — the selection
+changes what the results mean, not what is run — and every document states which
+Akteur it was read against and on whose authority: an operator's choice, the SUT's
+own declaration, or the default. The round also tests whether the SUT declares
+those Rollen in its own `CapabilityStatement`, which the official suite does not
+check. See [docs/en/06-execution.md](docs/en/06-execution.md#which-akteur-the-round-is-read-against).
 
 ### The `Connect` module needs a second invocation
 
@@ -55,8 +88,16 @@ suite version, scoped `@Stufe5 and @Connect and (not @Optional)`, through a rout
 that carries no `authentication:` block and over the HTTPS listener the endpoint
 requires before it will read a bearer token at all.
 
-It is **off by default** (`CONNECT_ENABLE=false`, set in `.env`). Turning it on
-**narrows nothing**: the complete run is still executed and published unchanged,
+It is **on by default where the hardware carries it** (`CONNECT_ENABLE=auto`, set in
+`.env`): the module is one of the ten Stufe 5 is confirmed against, so a round
+without it is not the level's official scope. A host below the module's floor — the
+round's memory floor plus 2 GiB, so **42 GiB** with the 3.x suite that is the only
+generation carrying this module, and 26 GiB of free disk, both enforced by
+`make preflight` — has the module
+**dropped with the reason recorded**, while the other nine modules run;
+`CONNECT_ENABLE=true` turns that into a hard stop before any container starts, and
+`false` excludes the module as an operator decision. Including it **narrows
+nothing**: the complete run is still executed and published unchanged,
 and a `connect/` archive is added beside `stufe5/`. For the module's 32 cases the
 `connect/` verdicts then *supersede* the complete run's — never summed, never
 averaged — and every case in the derived documents names the archive that
@@ -85,7 +126,7 @@ machinery here to obtain or produce it, and a document saying how.
 |---|---|---|
 | **IRIS / IRIS for Health images and installation kits** | they are licensed product, and this repository is not a distribution channel for them | `containers.intersystems.com` for images, `downloads.intersystems.com` for kits, both with your own credentials. An image you already hold as a local file is supported too — [kit/README.md](kit/README.md) |
 | **The gematik ISiK test suite** | it is gematik's, pinned and pulled, never vendored | `make resolve` pulls `gematik1/isik-testsuite:<version>` from Docker Hub; no credential needed. [docs/en/04-testtool.md](docs/en/04-testtool.md) |
-| **The authorization server a `Connect` round needs** | same rule, same reason: it is Keycloak's software under Keycloak's licence. This repository carries the reference to it and the realm definition it imports, never the payload | with `CONNECT_ENABLE=true`, `make resolve` pulls `quay.io/keycloak/keycloak:<version>` from Quay and records the digest it received; no credential needed. Pinned in [.env.example](.env.example), explained in [docs/en/08-connect.md](docs/en/08-connect.md) |
+| **The authorization server a `Connect` round needs** | same rule, same reason: it is Keycloak's software under Keycloak's licence. This repository carries the reference to it and the realm definition it imports, never the payload | when the module is part of the round, `make resolve` pulls `quay.io/keycloak/keycloak:<version>` from Quay and records the digest it received; no credential needed. Pinned in [.env.example](.env.example), explained in [docs/en/08-connect.md](docs/en/08-connect.md) |
 | **Licence keys, registry tokens and passwords** | a credential in git history cannot be withdrawn | described, never shipped: [secrets/README.md](secrets/README.md) states the format, the validity and the source of each. `make check` fails if one is ever tracked |
 | **Round bundles, reports and verdicts** | out of scope: this repository is the instrument, not the measurement. The measuring is yours to do, and a result shipped here would be a result about somebody else's system | `make all` produces them, into `reports/`, which is `.gitignore`d |
 
@@ -106,9 +147,21 @@ as a statement about any build you are about to test.
 
 | | vCPU | RAM | Disk |
 |---|---|---|---|
-| **Recommended**, with or without `Connect` | **16** | **64 GiB** | **256 GB** |
-| Minimum, round without `Connect` | 8 | 32 GiB | 128 GB |
-| Minimum, round with `CONNECT_ENABLE=true` | 8 | **36 GiB** | 128 GB |
+| **Recommended**, any suite, with or without `Connect` | **16** | **64 GiB** | **256 GB** |
+| Minimum, 3.x suite (needs a 32 GiB scenario heap) | 8 | **48 GiB** | 128 GB |
+| Minimum, 2.x suite without `Connect` | 8 | 32 GiB | 128 GB |
+| Minimum, 2.x suite **with** `Connect` | 8 | **36 GiB** | 128 GB |
+
+**RAM scales with the pinned suite**, because the scenario heap does: 16 GiB of
+heap carries suite 2.7.0's 895 Stufe 5 cases and does **not** carry suite 3.0.9's
+1 233, which need 32 GiB. `make preflight` refuses a round configured below the
+measured value for its suite, and warns below the heap plus about 8 GiB for IRIS,
+the Web Gateway and the host.
+
+The 36 and 48 GiB rows are sizing recommendations. What `make preflight`
+*enforces* for the `Connect` module is lower — 2 GiB of RAM above the floor, and 26
+GiB of free disk — because that is the point below which the module demonstrably
+cannot be deployed, rather than the point below which running it is unwise.
 
 A full round without the `Connect` overlay, from a cold start, takes **54 minutes**
 on the recommended host and roughly an hour and five on the minimum one, and
@@ -121,8 +174,8 @@ traces every figure to a measurement.
 It adds an authorization server — a JVM, limited to 1 GiB, measured at 601 MiB
 resident — and a TLS listener on the Web Gateway, together about **1.1 GiB** that
 has to be real memory: IRIS's own default claim of 25 % of host memory is
-unchanged by the overlay. The measured floor for a round *without* it is 31 GiB,
-and only at `TESTSUITE_HEAP_MAX=16g`, so a 32 GiB host no longer clears the floor
+unchanged by the overlay. The measured floor for a 2.x round *without* it is 31
+GiB, and only at `TESTSUITE_HEAP_MAX=16g`, so a 32 GiB host no longer clears the floor
 once the overlay is added; **36 GiB** is that floor plus the overlay plus the
 margin the 32 GiB row never had. On disk the overlay costs the 718 MB
 authorization-server image and about 60 MB of additional archive, which 128 GB
@@ -158,15 +211,18 @@ release's feature files, and floating it can misattribute our own data defect to
 product. [INSTALL.md section 6](INSTALL.md#6-the-two-version-choices-both-yours) has
 both, and how to disagree with either.
 
-The `Connect` module is a third choice, and it is off. Set `CONNECT_ENABLE=true`
-in `.env` before `make all` and the round appends the second invocation by itself,
-authorization server and tokens included. It is deliberately **not** settable from
-the command line: the rig reads it from the file only, so that a round cannot test
-one thing and record another.
+The `Connect` module is a third choice, and it is already made: `CONNECT_ENABLE=auto`
+means `make all` appends the second invocation by itself, authorization server and
+tokens included, on any host that clears the module's floor. Set `true` to require
+it — an undersized host then stops the round instead of dropping the module — or
+`false` to exclude it. It is deliberately **not** settable from the command line:
+the rig reads it from the file only, so that a round cannot test one thing and
+record another.
 
 ```sh
 make help            # every target
 make status          # containers, network, endpoints
+make roles           # the Akteur/Rolle catalogue ISIK_ROLES and ROLES= can name
 make credentials     # this instance's credentials, with ready-to-paste curl lines
 make tokens          # re-mint this round's bearer tokens (Connect rounds only)
 make test-connect    # re-run only the Connect module, against fresh tokens

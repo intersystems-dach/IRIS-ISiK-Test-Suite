@@ -46,36 +46,58 @@ repository's tracked files, and `make check` verifies that mechanically.
 
 |  | vCPU | RAM | Disk | Verdict |
 |---|---|---|---|---|
-| **Recommended** | **16** | **64 GiB** | **256 GB** | Validated end to end, with and without the `Connect` overlay: full round in **54 minutes**, 26 GB of disk used |
-| Minimum, without `Connect` | 8 | 32 GiB | 128 GB | Completes both levels, roughly an hour and five minutes, no headroom |
-| Minimum, with `CONNECT_ENABLE=true` | 8 | **36 GiB** | 128 GB | Derived, not measured: the floor below plus the overlay's ~1.1 GiB plus margin |
-| Measured floor, without `Connect` | 8 | 31 GiB | 128 GB | Completed both levels *only* at `TESTSUITE_HEAP_MAX=16g` |
+| **Recommended** | **16** | **64 GiB** | **256 GB** | Validated end to end against both suite generations, with and without the `Connect` overlay: 2.7.0's full round in **54 minutes**, 26 GB of disk used; 3.0.9's Stufe 5 plus `Connect` at `TESTSUITE_HEAP_MAX=32g` |
+| Minimum for a 3.x suite | 8 | **48 GiB** | 128 GB | Derived, not measured: 3.0.9 needs a 32 GiB scenario heap, and 40 GiB is the arithmetic floor `make preflight` warns at — 42 with `Connect` |
+| Minimum for a 2.x suite, without `Connect` | 8 | 32 GiB | 128 GB | Completes both levels, roughly an hour and five minutes, no headroom |
+| Minimum for a 2.x suite, with `Connect` | 8 | **36 GiB** | 128 GB | Derived, not measured: the floor below plus the overlay's ~1.1 GiB plus margin. 2.x suites carry no `Connect` module, so this applies only to a 2.x pin on a rig configured for one |
+| Measured floor, 2.x suite without `Connect` | 8 | 31 GiB | 128 GB | Completed both levels *only* at `TESTSUITE_HEAP_MAX=16g` |
+
+**The RAM floor follows the pinned suite**, because the scenario heap does: 16 GiB
+of heap for a 2.x suite, 32 for a 3.x one, and in both cases about 8 GiB more for
+IRIS, the Web Gateway and the host, plus 2 GiB for the `Connect` overlay. Both
+measured values live in `suite_min_heap_gib()` in
+[`scripts/lib.sh`](scripts/lib.sh), and `make preflight` refuses a round
+configured below the one that applies rather than let it be discovered 42 minutes
+into a level.
+
+**The `Connect` row is the one to size for**, because that module is part of a round
+by default (`CONNECT_ENABLE=auto`): it is one of the ten modules Stufe 5 is
+confirmed against, so a round without it is not the level's official scope. On a
+host below the enforced floor the module is **dropped with the reason recorded** and
+the other nine run; with `CONNECT_ENABLE=true` the round stops instead, before any
+container starts, rather than producing an archive that cannot be submitted.
 
 **Bias upward deliberately.** A Stufe 5 run that is short of scenario heap does not
 slow down and does not fail — it silently loses the level. Tiger's `RbelLogger`
 retains a parsed tree of every HTTP message of the whole run; when the heap fills,
 its parser threads die of `OutOfMemoryError` and every later scenario blocks for the
 full 100-second parse timeout. On the 31 GiB host at the JVM's default heap this
-happened at roughly 600 of 895 cases: throughput fell from ~12 scenarios/minute to
-~0.5, projecting about **nine hours** for the remainder against a three-hour
-timeout — and a timed-out run produces **no archive at all**, because Maven
-assembles it in `post-integration-test`. The container sat at 0.3% CPU throughout,
-which reads as an idle hang rather than as memory exhaustion. Stufe 3 completes
-inside the default and never shows it, so a green Stufe 3 is no assurance. Full
-account: [docs/en/06-execution.md](docs/en/06-execution.md#stufe-5-needs-heap-and-running-short-of-it-costs-the-whole-level).
+happened at roughly 600 of suite 2.7.0's 895 cases: throughput fell from ~12
+scenarios/minute to ~0.5, projecting about **nine hours** for the remainder against
+a three-hour timeout — and a timed-out run produces **no archive at all**, because
+Maven assembles it in `post-integration-test`. The container sat at 0.3% CPU
+throughout, which reads as an idle hang rather than as memory exhaustion. Stufe 3
+completes inside the default and never shows it, so a green Stufe 3 is no
+assurance. It is not only the small host that is exposed: suite 3.0.9's Stufe 5
+(1 233 cases) reproduced the same collapse at **16g on a 62 GiB host**, 42 minutes
+in, and completed only at 32g. Full account:
+[docs/en/06-execution.md](docs/en/06-execution.md#stufe-5-needs-heap-and-running-short-of-it-costs-the-whole-level).
 
 A larger VM for a few hours is cheaper than discovering that after four of them.
 
 **Where the numbers come from.**
 
-* **RAM.** The scenario JVM wants 16 GiB of heap for Stufe 5, IRIS holds about
-  2.2 GiB resident, and the Web Gateway and the host itself want the rest.
-  `make preflight` warns below 24 GiB for exactly this reason — below **26 GiB**
-  when `CONNECT_ENABLE=true`, which is the same arithmetic with the overlay added
-  ([`scripts/00-preflight.sh`](scripts/00-preflight.sh)). 32 GiB is enough for a
-  round without the overlay and 36 GiB for one with it; 64 GiB
-  is what lets you raise the heap to 32g without arithmetic, and removes the one
-  failure mode that costs a whole level.
+* **RAM.** The scenario JVM wants the pinned suite's measured heap for Stufe 5 —
+  16 GiB for a 2.x suite, 32 for a 3.x one — IRIS holds about 2.2 GiB resident, and
+  the Web Gateway and the host itself want the rest. `make preflight` warns below
+  that sum (24 GiB at 16g, 40 at 32g) for exactly this reason — and **enforces 2
+  GiB more** when the `Connect` module is part of the round, which is the same
+  arithmetic with the overlay added
+  ([`scripts/00-preflight.sh`](scripts/00-preflight.sh)). Enforced rather than
+  warned because what the module buys is 32 mandatory cases of the level, and the
+  failure mode is an archive that omits them. For a 2.x suite 32 GiB is enough
+  without the overlay and 36 GiB with it; 64 GiB carries a 3.x suite's 32g heap
+  with headroom, and removes the one failure mode that costs a whole level.
 * **vCPU.** Both sizes completed both levels, and doubling the host took the two
   conformance levels together from 3300 s to 2890 s — **12%**. Neither level
   parallelises across scenarios, so the suite drives one at a time and spends most
@@ -85,8 +107,9 @@ A larger VM for a few hours is cheaper than discovering that after four of them.
   total** on the 16 vCPU host — 8.5 GB of images, 9.4 GB of containers, 146 MB of
   volumes, the unpacked FHIR packages (~1.5 GB) and a **2.8 GB** evidence bundle
   (most of it `debug-report.zip`, which is not submitted but is what the gap
-  analysis reads). About 25 GB is the real floor — 26 GB with
-  `CONNECT_ENABLE=true` — which is what `make preflight` checks. 128 GB is
+  analysis reads). About 25 GB is the real floor — 26 GB with the
+  `Connect` module, which `make preflight` enforces rather than warns about, for the
+  same reason as the memory floor. 128 GB is
   comfortable; 256 GB is
   usually the same price bracket and leaves room to keep several rounds' bundles on
   the host.
@@ -94,18 +117,24 @@ A larger VM for a few hours is cheaper than discovering that after four of them.
   help the failure mode above: a JVM that has hit `-Xmx` does not want more pages,
   it wants a bigger heap.
 
-**Where the `Connect` minimum comes from.** With `CONNECT_ENABLE=true` the rig
+**Where the `Connect` minimum comes from.** With the `Connect` module the rig
 also runs an authorization server — a JVM, limited to 1 GiB, measured at 601 MiB
 resident during the second invocation — and a TLS listener on the Web Gateway,
 together about **1.1 GiB**. IRIS's own default of 25 % of host memory is unchanged
 by it, so that memory has to be real and not borrowed from what IRIS already
 claims. The measured floor above is 31 GiB, so **32 GiB no longer clears it once
 the overlay is added**: 31 + 1.1 is 32.1 GiB before any margin at all. 36 GiB is
-that arithmetic plus the margin the 32 GiB row never had, and it is arithmetic —
-every `Connect` round taken so far ran on the 16 vCPU / 64 GiB host, which absorbs
-the overlay without any of this reasoning. On the minimum host, budget the overlay
-against the heap rather than against the margin. The module, what it needs and why
-is in [docs/en/08-connect.md](docs/en/08-connect.md).
+that arithmetic plus the margin the 32 GiB row never had.
+
+That arithmetic is a 16 GiB heap's, though, and the module exists only in suite
+generation **3.x**, whose heap is 32 GiB. So the figure that actually applies to a
+`Connect` round is the 3.x floor plus the overlay — **42 GiB**, which is what
+`make preflight` enforces there — and the 48 GiB row is that plus margin. Either
+way it is arithmetic: every `Connect` round taken so far ran on the 16 vCPU / 64
+GiB host, which absorbs the overlay without any of this reasoning. On a minimum
+host, budget the overlay against the heap rather than against the margin. The
+module, what it needs and why is in
+[docs/en/08-connect.md](docs/en/08-connect.md).
 
 The overlay's other two costs are small and measured: **718 MB** for the
 authorization-server image, counted in `docker system df` images alongside the
@@ -266,8 +295,10 @@ because the tag will have moved. `run.json` and §1 of the results document both
 state which of the two happened (`sut.versionSource`).
 
 **Why the test suite does not.** The suite version fixes four things, and only the
-first is visible in a report: the scenario inventory (and so the expected counts,
-506 and 895); the FHIR package versions its reference validator validates against;
+first is visible in a report: the scenario inventory (and so the expected counts —
+506 and 895 for 2.7.0, 1 233 for 3.0.9, which has no Stufe 3 — and with it the
+scenario heap the level needs); the FHIR package versions its reference validator
+validates against;
 the `${data.*}` placeholder contract that this repository's authored test data must
 satisfy *exactly*; and which upstream suite defects need working around. The third
 is why floating it is unsafe rather than merely undesirable — a renamed placeholder
@@ -318,13 +349,19 @@ later. 2.7.0 was published 2026-07-06 and was still the newest release on
 TESTSUITE_HEAP_MAX=16g
 ```
 
-This is `-Xmx` for the JVM that runs the scenarios. `16g` is the shipped default and
-is what both measured Stufe 5 runs used. **On a 64 GiB host, set `32g`** — the
-margin is free there, and section 2 explains what running short costs.
+This is `-Xmx` for the JVM that runs the scenarios. `16g` is the shipped default
+and is the measured value for the shipped pin, suite 2.7.0. **A 3.x suite needs
+`32g`**: suite 3.0.9's Stufe 5 (1 233 cases against 2.7.0's 895) died of
+`OutOfMemoryError` at 16g 42 minutes into the level, on a 62 GiB host, and
+completed only at 32g. The two settings therefore move together, and
+`make preflight` **refuses** the round rather than let the mismatch be discovered
+part-way through a level. No value between 16g and 32g has been measured on either
+suite.
 
 Leaving it empty means "let the JVM decide", which is a quarter of host RAM: 7.84 GiB
-on the 31 GiB host, and *not enough*. `make preflight` warns when it is unset or
-when the host has less than 24 GiB.
+on the 31 GiB host, and *not enough*. `make preflight` warns when it is unset, when
+it is not a plain GiB value, or when the host is below the heap plus about 8 GiB
+for the rest of the stack — 24 GiB at 16g, 40 at 32g.
 
 It is delivered to the container as `MAVEN_ARGS=-DargLine=-Xmx…`, not `MAVEN_OPTS`,
 because the scenarios run in Failsafe's forked JVM — `MAVEN_OPTS` would size the
@@ -357,7 +394,7 @@ Nothing prompts. The two passwords the environment needs are generated at
 
 Measured on the recommended host — 16 vCPU / 62 GiB, `PACKAGE_SOURCE=refv`, from a
 completely cold start (no images, no packages), with the 8 vCPU / 31 GiB figures
-beside them:
+beside them. Both columns are **suite 2.7.0** at `TESTSUITE_HEAP_MAX=16g`:
 
 | Phase | 16 vCPU / 62 GiB | 8 vCPU / 31 GiB |
 |---|---|---|
@@ -368,6 +405,10 @@ beside them:
 | `test-stufe5` | **30m03s** (895 cases) | 34m10s |
 | `report` + `gap-report` | **23s** | under a minute |
 | **Full `make all`** | **54m**, timed | ~1h05m, summed from the phases |
+
+Suite 3.0.9 on the 16 vCPU host, at `TESTSUITE_HEAP_MAX=32g`: `test-stufe5`
+**40m07s** (1 233 cases) and `test-connect` **1m48s** (32 cases), with no Stufe 3
+to run.
 
 The 16 vCPU total is one wall-clock measurement of a single `make all`, 08:47:13 to
 09:41:44 UTC. The 8 vCPU total is the sum of its phases, since that host's round was

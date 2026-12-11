@@ -377,18 +377,70 @@ PROV_FROM="${PACKAGES_DIR}/MANIFEST.txt" PROV_TO="packages/MANIFEST.txt" \
   PROV_WHAT="every FHIR package loaded into the SUT, with its tarball sha256" \
   PROV_BY="scripts/20-fetch-packages.sh" \
   copy_prov
-PROV_FROM="${PACKAGES_DIR}/PARITY.txt" PROV_TO="packages/PARITY.txt" \
-  PROV_WHAT="the downloaded packages compared against the versions the suite pins" \
-  PROV_BY="scripts/20-fetch-packages.sh" \
-  copy_prov
-# The table above says EQUIV or DIFFER; this says on what grounds. Without it a
-# DIFFER row is a claim the bundle cannot substantiate, and an EQUIV row is a
-# judgement the reader has to take on trust.
-PROV_FROM="${PACKAGES_DIR}/PARITY-DETAIL.txt" \
-  PROV_TO="packages/PARITY-DETAIL.txt" \
-  PROV_WHAT="field-level account of every package whose bytes differ from the published one" \
-  PROV_BY="scripts/lib/package_parity.py" \
-  copy_prov
+# The package parity pair compares the bytes the SUT was loaded with against the
+# ones the publishing registry serves, and 20-fetch-packages.sh writes it on the
+# PACKAGE_SOURCE=simplifier route only: on any other route there is no second
+# copy to compare against, and that script actively removes a stale pair so none
+# can be read as this round's evidence. Guarded on the configuration rather than
+# on the files, in both directions. An unguarded copy_prov reported "provenance
+# missing: vendor/packages/PARITY.txt" on every refv round - an inapplicable
+# comparison presented as absent evidence, which is the one confusion this
+# bundle exists to prevent. A guard on the file alone would be the opposite
+# error: on the simplifier route, where the pair IS this round's evidence, a
+# missing one would then pass in silence.
+if [[ "${PACKAGE_SOURCE:-}" == simplifier ]]; then
+  PROV_FROM="${PACKAGES_DIR}/PARITY.txt" PROV_TO="packages/PARITY.txt" \
+    PROV_WHAT="the downloaded packages compared against the versions the suite pins" \
+    PROV_BY="scripts/20-fetch-packages.sh" \
+    copy_prov
+  # The table above says EQUIV or DIFFER; this says on what grounds. Without it a
+  # DIFFER row is a claim the bundle cannot substantiate, and an EQUIV row is a
+  # judgement the reader has to take on trust.
+  PROV_FROM="${PACKAGES_DIR}/PARITY-DETAIL.txt" \
+    PROV_TO="packages/PARITY-DETAIL.txt" \
+    PROV_WHAT="field-level account of every package whose bytes differ from the published one" \
+    PROV_BY="scripts/lib/package_parity.py" \
+    copy_prov
+else
+  # Stated in a file rather than omitted: a reader looking for the parity
+  # evidence must find out why there is none, not find nothing.
+  mkdir -p "${PROV_DIR}/packages"
+  cat >"${PROV_DIR}/packages/PARITY-NOT-APPLICABLE.txt" <<PARITY_NA
+No package parity comparison was taken for this round.
+
+PACKAGE_SOURCE=${PACKAGE_SOURCE:-(unset)}
+
+PARITY.txt and PARITY-DETAIL.txt compare the package payloads loaded into the
+system under test against the ones the publishing registry (Simplifier) serves
+for the same name and version. That comparison needs two copies of the bytes.
+On the PACKAGE_SOURCE=simplifier route there are two - the registry download
+and the payload the test suite image carries - and the pair is written. On this
+round's route the packages come from the test suite image's own reference
+validator payload, which is the set the Gematik reference validator validates
+against; there is no second download, so there is nothing to compare and no
+comparison is claimed.
+
+This is an absence of a comparison, not an unverified package set. What the SUT
+was loaded with is recorded exactly, by sha256 per tarball, in
+provenance/packages/MANIFEST.txt, whose header names this round's payload
+source; the assignment of each version to each endpoint is in
+provenance/package-plan.json, and the round separately proves that the SUT holds
+the plan this bundle publishes (see the installation fingerprint in
+analysis/results.md).
+
+To take the comparison for a package set, run the parity pass against it:
+
+    PACKAGE_SOURCE=simplifier make packages
+
+on a copy of this configuration. It rewrites vendor/, so do not run it against
+a finished round's working tree.
+PARITY_NA
+  PROV_TO="packages/PARITY-NOT-APPLICABLE.txt" \
+    PROV_WHAT="why this round carries no package parity comparison, and what records the loaded package set instead" \
+    PROV_BY="scripts/70-collect-report.sh" \
+    note_prov
+  log "no package parity comparison for this round (PACKAGE_SOURCE=${PACKAGE_SOURCE:-unset}); recorded why in provenance/packages/PARITY-NOT-APPLICABLE.txt"
+fi
 PROV_FROM="${VENDOR_DIR}/package-plan.json" PROV_TO="package-plan.json" \
   PROV_WHAT="which package version is assigned to which endpoint, and why" \
   PROV_BY="scripts/lib/plan_packages.py" \

@@ -403,7 +403,7 @@ request is refused rather than served anonymously.
 
 That is the posture of a round **without** an authorization server, which is the
 default and the one nine of the ten Stufe 5 modules are measured against. A round
-with `CONNECT_ENABLE=true` leaves the Stufe 5 endpoint exactly as the FHIR
+that includes the `Connect` module leaves the Stufe 5 endpoint exactly as the FHIR
 server's own installer created it — `AutheEnabled` `8288`
 (`Unauthenticated,Password,Delegated`) and no application `Resource` — because a
 request carrying only a bearer token presents no IRIS credential and so cannot

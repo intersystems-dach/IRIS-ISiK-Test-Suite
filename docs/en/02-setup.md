@@ -9,13 +9,31 @@
 | Python 3 with `PyYAML` | `make preflight` | `pip install pyyaml` or `apt install python3-yaml` |
 | An IRIS for Health licence key | `make preflight` | At `secrets/iris.key`, see [secrets/README.md](../../secrets/README.md) |
 | A login to `containers.intersystems.com` | `make preflight` | WRC username + **registry token**, not your WRC password |
-| ~25 GiB free disk | `make preflight` (warns) | Images ~7 GB, unpacked packages ~1.5 GB, IRIS databases and reports the rest |
-| ≥24 GiB RAM | `make preflight` (warns) | Stufe 5 needs `TESTSUITE_HEAP_MAX=16g` of scenario heap plus IRIS (~2.2 GiB) and the Web Gateway. Running short does not slow the round down, it **loses** it — see [06-execution.md](06-execution.md#stufe-5-needs-heap-and-running-short-of-it-costs-the-whole-level) |
+| ~25 GiB free disk, **26 with the `Connect` module** | `make preflight` (warns; the `Connect` increment is enforced) | Images ~7 GB, unpacked packages ~1.5 GB, IRIS databases and reports the rest; the module adds the authorization-server image (~718 MB) and a second archive (~60 MB) |
+| ≥24 GiB RAM with a 2.x suite, **≥40 GiB with a 3.x one**; 2 GiB more with the `Connect` module | `make preflight` (warns; the `Connect` increment is enforced, and a scenario heap below the pinned suite's measured need stops the round) | The floor is the scenario heap plus about 8 GiB for IRIS (~2.2 GiB), the Web Gateway and the host. `TESTSUITE_HEAP_MAX=16g` completes Stufe 5 of suite 2.7.0 (895 cases) and **does not** complete suite 3.0.9's (1 233 cases), which needs `32g`. Running short does not slow the round down, it **loses** it — see [06-execution.md](06-execution.md#stufe-5-needs-heap-and-running-short-of-it-costs-the-whole-level) |
 | Free host ports 52773, 51972, 9010, 9011 | `make preflight` | Change the `*_PORT_*` values in `.env` if they collide |
 | `172.31.0.0/24` unused | `make preflight` | Collides neither with an existing docker network nor with a host route |
 
 No internet access is needed beyond the two image pulls if `PACKAGE_SOURCE=refv`
 (the default): the FHIR packages come out of the test suite image itself.
+
+**Two defaults decide what a round on a fresh host measures**, and both can be left
+alone:
+
+* **The `Connect` module runs.** `CONNECT_ENABLE=auto` means *run it unless this
+  host cannot support it*. It is one of the ten modules Stufe 5 is confirmed
+  against, so a round without it is not the level's official scope. On a host below
+  the floor the module is dropped — loudly, with the reason recorded in `run.json`
+  and in every report — and the other nine run. Set `CONNECT_ENABLE=true` to make an
+  undersized host **stop the round before any container starts** instead;
+  `CONNECT_ENABLE=false` excludes the module as an operator decision. Details and
+  the arithmetic are in [08-connect.md](08-connect.md).
+* **Every Akteur is assumed.** With `ISIK_ROLES` unset, the results are read against
+  every ISiK Akteur the loaded packages define, and one gap analysis is written per
+  Akteur beside the consolidated one. Naming an Akteur narrows the *reading*, never
+  the execution — one round is run either way. See
+  [06-execution.md](06-execution.md#which-akteur-the-round-is-read-against), and
+  `make roles` for the catalogue.
 
 ### If the licensed registry is unreachable: side-loading the IRIS image
 
@@ -183,6 +201,10 @@ reports/<run-id>/
   analysis/MANIFEST.txt              sha256 of every file in the bundle
   GAP-ANALYSIS.md                    the developer gap analysis (not regulatory)
   gap-analysis.json                  the same, machine-readable, for diffing rounds
+  GAP-ANALYSIS-<Akteur>.md           the same gaps, one document per Akteur
+  gap-analysis-<Akteur>.json         the same, machine-readable
+  CASE-EVIDENCE.md                   its annex, one clause per failing case
+  case-evidence.json                 the same, machine-readable
   stufe3/official/*.zip              the official archives, byte-for-byte
   stufe3/official/extracted/         verbatim extraction of both archives
   stufe3/run.json, run.log           what was run, and the container's whole output

@@ -38,8 +38,10 @@ reports/<run-id>/
   analysis/results.json                  the same, machine-readable
   analysis/scenario-verdicts.csv         one row per test case
   analysis/MANIFEST.txt                  sha256 of every file here
-  GAP-ANALYSIS.md                        the developer work list
+  GAP-ANALYSIS.md                        the developer work list, every gap of the round
   gap-analysis.json                      the same, machine-readable, for diffing rounds
+  GAP-ANALYSIS-<Akteur>.md               the same gaps weighed against one Akteur
+  gap-analysis-<Akteur>.json             the same, machine-readable
   CASE-EVIDENCE.md                       its annex, one clause per failing case
   case-evidence.json                     the same, machine-readable, for diffing rounds
   comparison-vs-<run-id>.json            what moved against an earlier round, if asked for
@@ -61,7 +63,7 @@ longer exist. `reports/` is never deleted by any target.
 ### One directory per invocation, not per level
 
 `<variant>` — not `<stufe>` — is the placeholder throughout, because a round with
-`CONNECT_ENABLE=true` holds **two** Stufe 5 archives: `stufe5/`, the complete
+the `Connect` module holds **two** Stufe 5 archives: `stufe5/`, the complete
 official scope and the submission artefact, and `connect/`, the same level's
 `Connect` module run a second time against real bearer tokens. Each `run.json`
 states which it is in `scopePartition`
@@ -125,6 +127,7 @@ the one this project generated. The configuration is deliberately not copied int
 | `tiger-TESTDATA-PARITY.txt` | File-by-file parity of the staged test-data contract against the suite's own |
 | `packages/MANIFEST.txt` | Every FHIR package loaded into the SUT, with its tarball sha256 |
 | `packages/PARITY.txt`, `packages/PARITY-DETAIL.txt` | Bundled-vs-published package parity, and the fields behind every non-`MATCH` verdict. Present if any pass used `PACKAGE_SOURCE=simplifier`; a carried-over table is stamped as such and describes the comparison, not this round's payloads |
+| `packages/PARITY-NOT-APPLICABLE.txt` | Any other route, where the two above are absent because no second copy of the package bytes exists to compare against. States the route, why there is no comparison, and that `MANIFEST.txt` records what was loaded by sha256 either way. Exactly one of this row and the one above is in a bundle, so a reader looking for parity evidence never finds silence |
 | `package-plan.json` | Which package version went to which endpoint, and why |
 | `env.resolved.txt` | The deployment's whole resolved configuration — image digests, versions pulled, generated credentials. The single file from which the round can be reconstructed |
 | `requirements.json` | Every scenario, precondition block and assertion extracted from the suite's own feature files — what makes the scope figures checkable without the suite image |
@@ -184,7 +187,7 @@ an inspector reads.
 
 | § | Contents |
 |---|---|
-| 1 | What was run: level, Maven profile, tag expression, whether it was the official scope, timings, SUT image + digest + `$ZV` build + namespace, suite image + digest, deploy mode, package source, container exit code. Then **Access credentials**, then the test corpus the run started from |
+| 1 | What was run: level, Maven profile, tag expression, whether it was the official scope, timings, SUT image + digest + `$ZV` build + namespace, suite image + digest, deploy mode, package source, container exit code. Then **the Akteur the figures are about** and whether the SUT declares it, then the Connect module's deployment, then **Access credentials**, then the test corpus the run started from |
 | 2 | Scope and reconciliation — the three independent counts side by side |
 | 3 | Results: asserting cases only (the conformance figure), then all executed cases by raw `TestResult`, then per module per level |
 | 4 | Failures, with citations — grouped by level and module |
@@ -209,6 +212,48 @@ Two distinctions the document makes explicitly, because both are easy to misread
 Messages are truncated to 320 characters inline — a Tiger validator message can run
 to several kilobytes of profile diagnostics — with the full text in `results.json`
 and, verbatim, in the official report.
+
+### §1 states the role assumption before it states any count
+
+ISiK confirms an **Akteur**, and the same failing scenario is a blocking defect for
+one Akteur and irrelevant to another, because an Akteur that imports a Rolle with
+`MAY` is not required to serve it. A reader who reaches §2 without having been told
+which Akteur was assumed has been given numbers they cannot act on, so the
+statement is placed inside §1, ahead of the counts.
+
+It gives the requested selection, its **provenance** — one of `default-all`,
+`selected`, `declared`, `selected-and-contradicted` — in words rather than as a
+key, each Akteur with the Rollen it imports and with what force, and the source
+file and key the statement was read from. The wording is generated by
+`scripts/lib/role_selection.py` in both languages, so the German results
+presentation and these documents cannot drift apart. A round whose archives were
+not all read against the same Akteur says so: the table states the widest of the
+assumptions, explicitly not the round's, and §7 names the archives.
+
+It also states, as its own row, **how much of that scope the pinned suite can
+measure** — how many of the suite's feature files carry a Rolle the selection
+covers, how many Rollen of the selection no feature file carries, and how many
+feature files carry no Rolle at all. The scope is a property of the
+specification; what a round measures is a property of the suite, and the two are
+not the same set. Under suite 2.7.0 they are far apart: 32 of its 220 feature
+files carry a Rolle, all 32 of them at Stufe 5, and 2 of the 11 Akteure and 16 of
+the 23 Rollen `de.gematik.isik 5.1.2` defines are carried by no feature file at
+all — as are all seven of its `CapabilityStatement`s that no Akteur imports. A
+report scoped to one of those would state no gaps **because nothing bore on it**,
+which is not a conformance statement. Stating the reach is what keeps that from
+reading as one, and `make roles` marks the same entries before a scope is chosen
+rather than after a report exists.
+
+An older round that carries no assumption at all is not silently presented as
+unscoped. The section says that the round records none, that every figure below it
+is therefore a count of suite scenarios rather than of any Akteur's requirements,
+and that re-running changes the reporting and nothing about the measurement.
+
+Where the SUT's own `CapabilityStatement` fails the declaration requirement, §1
+carries those findings under their requirement codes, with the requirement quoted
+and what was observed — see
+[06-execution.md](06-execution.md#the-round-tests-the-suts-own-declaration) for why
+this check exists here and not in the official report.
 
 ### §6 states where the package tree was modified
 
@@ -399,6 +444,80 @@ offering less.
 
 CapabilityStatements are read only from `de.gematik.isik*` packages, so an ISiK
 failure cannot be attributed to an HL7 example resource.
+
+### One report per Akteur, from one measurement
+
+A gap is a defect of the SUT; whether it **blocks** anything is a statement about
+an Akteur. The Rolle that declares a requirement is indexed with the feature that
+tests it, so every entry carries which Rollen it bears on, which Akteure import
+those Rollen with `SHALL`, and which import them with `MAY`. Nothing here is
+re-measured: the per-Akteur documents are the same entries, the same objects,
+weighed differently.
+
+| Verdict for a scope | Meaning |
+|---|---|
+| `blocking` | a Rolle this Akteur imports with `SHALL` requires it |
+| `optional` | only a Rolle it imports with `MAY` — a defect, but not one that withholds confirmation of this Akteur |
+| `outside` | the entry bears on Rollen, none of them this Akteur's |
+| `unattributed` | the features that produced it carry no Rolle at all |
+
+The four verdicts **partition the round** — every entry of the consolidated
+document receives exactly one in every scope — which is what makes the scoped
+counts auditable against the round's own total.
+
+`unattributed` is the bucket that must not vanish. In `de.gematik.isik 5.1.3`, 15
+of the 188 indexed features are imported by no Rolle (7 Connect, 8 Labor), so a
+set of per-Akteur documents alone would silently drop every gap those features
+produce. It is therefore a verdict and not an omission: each scoped document
+states in §1.1 how many gaps and failing cases bear on no Akteur, and names
+`GAP-ANALYSIS.md` as the document that holds them under the same ids.
+
+**Which documents are written** follows from the selection, and nothing else:
+
+| Scopes in the selection | Written |
+|---|---|
+| two or more Akteure (including the default, every Akteur) | `GAP-ANALYSIS.md` plus one `GAP-ANALYSIS-<Akteur>.md` per Akteur, with the `.json` beside each |
+| exactly one Akteur, or one directly named Rolle | `GAP-ANALYSIS.md` alone — it is already written against that scope, and a second document would be the same report minus the gaps that bear on no Akteur, which is a loss and not a view |
+
+Per-Akteur documents are written for Akteure, never also for each of their Rollen:
+a document per Akteur *and* per Rolle would publish one gap in up to ten documents
+under ten headings, which is not a partition of anything. A Rolle gets a document
+of its own only when a Rolle was named directly and no Akteur was selected.
+
+Each document carries:
+
+* **§1.1 — the role this round was measured under.** In a scoped document: which
+  Akteur, how the scope was arrived at, its `SHALL` and `MAY` Rollen, and the
+  counts both as gaps and as the SUT's own defects. In the consolidated document:
+  one row per Akteur the loaded packages define, each with a *Selected* column, and
+  the explicit statement that **those columns do not sum to the round's total and
+  must not be added up** — the Akteure's import closures overlap, so a gap required
+  by four of them is counted in four rows.
+* **§4.1 — the SUT's role declaration**, as `DECL-nnn` findings with the
+  requirement each violates and what was observed. Placed after the gap entries and
+  **excluded from the gap count and from §6**, because no scenario of the official
+  report asserts them; folding them in would break the reconciliation.
+* **A "Bears on" line per entry**, so a reader of the consolidated document can see
+  an entry's scope without leaving it.
+* **§6 and §7.** §6 prints the scope's own reconciliation next to the round's, so
+  neither can be mistaken for the other. §7 *Sources* gains the captured SUT
+  `CapabilityStatement` — the evidence for §4.1 — the consolidated report, and
+  every sibling scope's document, so any one of these files leads to all the
+  others.
+
+`gap-analysis.json` gains `roleAssumption`, `roleAttribution` and
+`roleDeclarationFindings`. In `roleAttribution`, `rollenInGraph` counts the Rollen
+an Akteur imports and `rollenUnreferencedInGraph` the remaining
+`CapabilityStatement`s of the loaded packages that no Akteur imports — the two are
+separate because the documents beside it use "Rolle" in the first sense, and a
+2.7.0 round's loaded packages contain seven of the second. A scoped
+`gap-analysis-<Akteur>.json` additionally
+carries `scope`, `scopeReconciliation`, and `excludedGaps` split into
+`bearingOnNoAkteur` and `bearingOnOtherAkteureOnly`, so what a scoped document
+leaves out is machine-readable rather than inferred from a diff.
+
+Gap ids are assigned once, in the consolidated document, and are **the same ids in
+every scoped document**. `GAP-017` is the same defect wherever it is read.
 
 ### Categories
 
@@ -609,12 +728,26 @@ balances. **If it does not balance, the report is incomplete and must not be use
 as a work list**, and it says so.
 
 Two health sub-sections appear when relevant. *Attribution index health* reports
-step-shape drift: each shape in the classification table records how often it
-occurs in 2.7.0, so a version bump that renames or drops a shape shows up as a
-mismatch rather than as silence, and unrecognised shapes are listed by name so the
-table can be extended. *Notes recorded while building the index* carries findings
-like the scheme-inconsistent `Bundle` canonical
-([05-testdata.md](05-testdata.md#4-two-scheme-inconsistent-canonicals)).
+step-shape drift, and names the test suite version whose census it compared
+against. The census is **per suite version**, because the rig is run against
+more than one and the generations are disjoint in scope — 2.x carries Stufe 3
+and Stufe 5, 3.x dropped Stufe 3 and added `Connect`, so a kind that occurs 35
+times in one occurs 0 times in the other. A round on a version whose census is
+recorded (`2.7.0`, `3.0.9`) is checked against its own numbers, and a renamed or
+dropped shape shows up as a mismatch rather than as silence. A round on any
+other version is **not** checked against another version's numbers: the index
+records one note saying no census exists for it, `stepKindCensus.recorded` is
+`false`, every `expectedOccurrences` is `null`, and `build_index.py --verify`
+fails rather than reporting a pass it cannot substantiate. Unrecognised shapes
+are listed by name so the table can be extended, under any pin. *Notes recorded
+while building the index* carries findings like the scheme-inconsistent `Bundle`
+canonical ([05-testdata.md](05-testdata.md#4-two-scheme-inconsistent-canonicals)).
+
+The balance is over the round, so a per-Akteur document prints **two** tables: its
+own scope's counts, and the round's beneath them. The `DECL-nnn` declaration
+findings of §4.1 appear in neither. They are real `SHALL` failures, but they are
+not failures the official report asserts, and adding them to a reconciliation
+against that report would break the very proof the section exists to give.
 
 `--strict` makes an unbalanced or uncategorised analysis exit non-zero. Without it
 the exit status is always 0 — including when every test in the round failed,
@@ -696,6 +829,17 @@ Measured on the slim archive of a finished round: one clause per failing case,
 and not one of them quoting an exchange. The annex therefore has to be
 generated where the full bundle is, or from one that was archived with its debug
 archives.
+
+The annex is scoped the same way its parent document is. Its front matter names the
+companion documents, §1.1 repeats the round's role statement in the same generated
+wording, and every clause carries a **Bears on** cell: the Rollen the case was
+measured against by name, then how many Akteure it blocks and for how many it is
+only `MAY`, or the explicit statement that the feature file carries no role tag and
+the case bears on no Akteur. The Akteure are counted rather than listed — a round
+read against all ten would put ten canonicals in a two-column table — and
+`GAP-ANALYSIS.md` names them under the same gap id. `case-evidence.json` quotes
+`roleAssumption` and `roleAttribution` from `gap-analysis.json` rather than
+re-deriving them, so the annex cannot state a scope its parent does not.
 
 A Scenario Outline writes one outcome record for all of its examples, so the record
 is first narrowed to the example's own step subtree by the label the suite gave it.
@@ -831,8 +975,16 @@ two rounds without the timestamp making every line differ. When `--out-md` or
 at the default paths to hash. `81-case-evidence.sh` behaves the same way and
 additionally accepts `--max-body` and `--strict`.
 
-Both wrappers append their two files to `analysis/MANIFEST.txt`, which
+Both wrappers append the files they wrote to `analysis/MANIFEST.txt`, which
 `70-collect-report.sh` wrote before them, dropping any previous entry for the same
 path first and re-sorting — so re-generating updates the hashes instead of
-accumulating stale ones, and an inspector running `sha256sum -c` does not find two
+accumulating stale ones, and an inspector running `sha256sum -c` does not find
 unlisted files at the bundle root, which is what tampering would look like.
+
+The gap-report wrapper takes that file list from `gap-analysis.json` → `documents`,
+which the generator writes before it writes anything, rather than from a glob over
+the bundle root: a glob would also match a scoped report left behind by an earlier
+round read against a different selection, and certify it as part of this one. Those
+leftovers are instead **reported**, named, and left alone — this script does not
+delete files from a sealed bundle, and whether an older scope's document is still
+wanted is the operator's decision.

@@ -145,11 +145,48 @@ Zugriffe werden gleichwohl abgewiesen, bei zugeordnetem OAuth-Client durch den
 FHIR-Server selbst mit 401. Die technische Darstellung einschließlich der Messung
 steht in [../en/08-connect.md](../en/08-connect.md).
 
-**Diese Konfiguration ist nicht voreingestellt.** `CONNECT_ENABLE=false` ist der
-Vorgabewert; eine Runde ohne diesen Schalter stellt nichts davon bereit, und das
-Modul `Connect` wird dann als wegen einer fehlenden Umgebungsvoraussetzung nicht
-durchgeführt berichtet. Welche der beiden Konfigurationen eine Runde verwendet hat,
-steht in deren eigenem Nachweisdatensatz.
+**Diese Konfiguration ist voreingestellt, soweit die Hardware sie trägt.**
+Vorgabewert ist `CONNECT_ENABLE=auto`. Der Grund ist der Prüfumfang selbst: das
+Modul ist eines der zehn, gegen die die Stufe 5 bestätigt wird, und ein Durchgang
+ohne es deckt den offiziellen Umfang der Stufe nicht ab. Die Prüfung der
+Voraussetzungen (`make preflight`) setzt für das Modul eine Untergrenze von **der
+Speichergrenze des Durchgangs zuzüglich 2 GiB — also 42 GiB bei einer Testsuite der
+Generation 3.x, der einzigen, die dieses Modul enthält — und 26 GiB freiem
+Plattenplatz** durch:
+
+| Wert | Host über der Untergrenze | Host unter der Untergrenze |
+|---|---|---|
+| `auto` (Vorgabe) | das Modul ist Teil des Durchgangs | das Modul wird **mit aufgezeichneter Begründung ausgelassen**, die übrigen neun Module laufen unverändert |
+| `true` | das Modul ist Teil des Durchgangs | **Abbruch, bevor der erste Container startet** |
+| `false` | das Modul wird als Entscheidung der bedienenden Person ausgelassen | ebenso |
+
+Die durchgesetzte Untergrenze von 42 GiB ist **nicht** die Mindestausstattung, die
+[../../INSTALL.md](../../INSTALL.md#2-hardware) für einen Durchgang mit dem Modul
+angibt (48 GiB). Die beiden Zahlen beantworten verschiedene Fragen: 42 GiB ist der
+Punkt, unterhalb dessen das Modul nachweislich nicht mehr bereitgestellt werden
+kann, 48 GiB der Punkt, unterhalb dessen seine Ausführung unklug ist. Durchgesetzt
+wird nur die erste.
+
+Beide Werte folgen dem Haldenspeicher der gepinnten Testsuite, denn dieser ist der
+bestimmende Posten: 32 GiB bei einer Testsuite der Generation 3.x, zuzüglich etwa
+8 GiB für IRIS, das Web Gateway und den Host, zuzüglich 2 GiB für das Modul. Bei
+einer Testsuite der Generation 2.x — die kein Modul `Connect` enthält — sind es
+16 GiB Haldenspeicher und damit 24 GiB.
+
+Die Hardware ist nicht der einzige Grund, aus dem das Modul außer Reichweite sein
+kann: es existiert **nur in der Generation 3.x der Testsuite**. Ist eine Version der
+Generation 2.x festgelegt, gilt dieselbe Regel — `true` bricht ab, `auto` lässt das
+Modul mit dieser Begründung aus. Das ist dort **kein Mangel des Durchgangs**: eine
+Suite der Generation 2.x enthält keinen `@Connect`-Prüffall, ihr offizieller Umfang
+der Stufe 5 ist also auch ohne das Modul vollständig.
+
+Welche der beiden Konfigurationen eine Runde verwendet hat, steht in deren eigenem
+Nachweisdatensatz. Wurde das Modul unter `auto` ausgelassen, ist die Begründung in
+`run/connect-unsupported.json` festgehalten — mit dem Feld `cause`, das `hardware`
+von `suite` unterscheidet — und wird in `run.json` übernommen; ein verpflichtendes
+Modul fehlt damit an keiner Stelle ohne Begründung. `make test-connect` wird stets
+wie `true` behandelt — wer das Modul ausdrücklich anfordert, soll keinen
+stillschweigend übersprungenen Lauf erhalten.
 
 ### Nachweis der Identität des Prüfgegenstands
 
@@ -228,7 +265,8 @@ Die ersten beiden Container bilden gemeinsam den Prüfgegenstand; der Grund ist 
 Abschnitt [Der Prüfgegenstand besteht aus zwei
 Containern](#der-prüfgegenstand-besteht-aus-zwei-containern) dargelegt.
 
-Bei `CONNECT_ENABLE=true` tritt ein vierter Container hinzu:
+Ist das Modul `Connect` Teil des Durchgangs — der Regelfall, siehe oben —, tritt
+ein vierter Container hinzu:
 
 | Komponente | Adresse | Rolle |
 |---|---|---|
@@ -255,6 +293,135 @@ Firewall-Regeln ist eine Entscheidung auf Host-Ebene.
 
 ## Prüfumfang
 
+### Gegen welchen Akteur ein Ergebnis gelesen wird
+
+ISiK formuliert seine Anforderungen gegenüber einer **Rolle** — einem
+`CapabilityStatement`, das Interaktionen, Suchparameter und Profile benennt — und
+bindet die Bestätigung an einen **Akteur**: ein `CapabilityStatement`, das selbst
+keine Fähigkeit erklärt, sondern in `imports` eine Menge von Rollen aufführt, jede
+mit `SHALL` oder `MAY` in der Erweiterung
+`ExtensionISiKCapabilityStatementImportsExpectation`.
+
+Gezählt auf `de.gematik.isik 5.1.3`: **32** solcher Dokumente — **10 Akteure**,
+**22 Rollen**, **50 Importkanten**, davon **48 `SHALL`** und **2 `MAY`**. Beide
+`MAY`-Kanten gehören zu `ISiKCapabilityStatementDokumentenServerAkteur` und
+betreffen `MetadatenErzeugenRolle` und `MetadatenUpdateRolle`. Diese Zahlen sind
+Eigenschaften der Paketversion, nicht dieser Umgebung; der Katalog eines
+Durchgangs wird aus den Paketen abgeleitet, die dieser Durchgang geladen hat, und
+`make roles` gibt ihn aus.
+
+Weil sie Eigenschaften einer fremden Veröffentlichung sind, werden sie geprüft und
+nicht vorausgesetzt: `make check` vergleicht den aufgebauten Katalog Zahl für Zahl
+mit der hier genannten Aufnahme — Dokumente, Akteure, Rollen, Kanten, `SHALL`,
+`MAY`, beide `MAY`-Kanten namentlich und je Akteur die Zahl seiner Importe. Eine
+Abweichung wird als Aufforderung gemeldet, die Zahlen neu zu erheben, bevor ein
+nach Akteuren getrenntes Dokument verwendet wird, und ausdrücklich nicht als
+Mangel einer der beiden Seiten. Ohne diese Prüfung bliebe eine umbenannte Rolle
+oder eine entfallene Erwartungsangabe unbemerkt: eine fehlende Angabe wird als
+*unstated*, eine umbenannte Rolle als `dangling` verzeichnet — beides wird
+berichtet, beides lässt für sich genommen nichts fehlschlagen.
+
+**Für die Bewertung ist das wesentlich**, denn derselbe fehlgeschlagene Prüffall
+ist für einen Akteur ein blockierender Mangel und für einen anderen ohne Belang:
+wer eine Rolle mit `MAY` importiert, ist nicht verpflichtet, sie zu erbringen. Eine
+Zahl von Lücken ohne den Akteur, für den sie gezählt wurde, ist daher keine
+Aussage.
+
+**Die Auswahl schränkt den ausgeführten Umfang nicht ein.** Ausgeführt wird genau
+ein vollständiger Durchgang, die Zuordnung erfolgt danach. Die zehn Akteure
+überschneiden sich stark — die Summe ihrer Importhüllen ergibt 546 Zuordnungen auf
+die 188 vorhandenen Feature-Dateien —, eine getrennte Messung je Akteur wäre also
+der fünffache Aufwand für denselben Nachweis. Die Auswahl entscheidet nicht, *was*
+gemessen wird, sondern *was das Gemessene bedeutet*.
+
+Die Zuordnung stammt von der Testsuite selbst: jede Feature-Datei trägt die Rolle,
+die sie prüft, als Cucumber-Marke, und `gap-analysis/build_index.py` löst diese
+Marke auf drei Wegen gegen die geladenen `CapabilityStatement`s auf — über den
+letzten Abschnitt der kanonischen URL, über denselben ohne das Präfix
+`ISiKCapabilityStatement` (so schreibt 3.0.9 ihre zwei Akteursmarken) und über den
+`name` des Dokuments (so bezeichnet 2.7.0 die Terminologie-Rolle, unter dem oben
+genannten Namen mit verdoppeltem Präfix). Eine Marke, die danach weiterhin auf
+kein Dokument führt, wird als Hinweis im Index festgehalten und berichtet, nicht
+stillschweigend verworfen: sie würde sonst eine Zuordnungsmenge leeren, und ein
+auf eine leere Menge bezogener Bericht liest sich wie „keine Lücken“ und nicht
+wie „nichts gemessen“.
+
+| Festgelegt durch | Geltung | In `run.json` aufgezeichnet als |
+|---|---|---|
+| `ISIK_ROLES` in `.env` | jeder Durchgang | `ISIK_ROLES in <Pfad>` |
+| `make … ROLES=…` | ein einzelner Aufruf | `command line (--roles)` |
+| keines von beiden | alle Akteure der geladenen ISiK-Pakete | `unset - every Akteur the loaded ISiK packages define` |
+
+Zulässig sind Akteursnamen, Rollennamen, kanonische URLs und `all`, durch Komma
+getrennt; das Präfix `ISiKCapabilityStatement` ist entbehrlich, Groß- und
+Kleinschreibung sowie Trennzeichen bleiben unbeachtet. Zulässig ist auch der
+`name` des jeweiligen `CapabilityStatement` selbst, denn in 5.1.3 stimmt er
+dreimal nicht mit dem letzten Abschnitt der kanonischen URL überein:
+`ISiK-CapabilityStatementBasisServerAkteur` (zusätzlicher Bindestrich),
+`ISiKCapabilityStatementVitalSignStandardSource Rolle` (eingefügtes Leerzeichen)
+und `ISiKCapabilityISiKCapabilityStatementTerminologieRolle` (verdoppeltes
+Präfix). Wer die Namen dem veröffentlichten Implementierungsleitfaden entnimmt,
+gibt ein, was dort steht. Namen werden erst nach den kanonischen Bezeichnern und
+nur dann berücksichtigt, wenn sie mit keinem von ihnen zusammenfallen; ein
+Freitextname kann einen kanonischen Bezeichner somit nicht mehrdeutig machen. Der
+Name mit dem Leerzeichen lässt sich nicht als ein Argument übergeben, weil die
+Auswahl auch an Leerzeichen trennt — hier ist der kanonische Bezeichner
+anzugeben, den `make roles` ausgibt.
+
+`make roles` gibt den Katalog aus: zuerst die Akteure, dann die Rollen und
+zuletzt — sofern die geladenen Pakete solche enthalten — die
+`CapabilityStatement`s, die kein Akteur importiert. Diese sind wählbar und werden
+getrennt von den Rollen gezählt; unter Testsuite 2.7.0 sind es die sieben
+Moduldokumente der ISiK-Stufe 3, die nichts importiert, weil ISiK 3 kein
+Akteur-/Rollenmodell kennt, und ein Umfang, der nur aus einem von ihnen besteht,
+hält keine Bestätigung zurück. **Ein unbekannter Name bricht den Durchgang ab,
+bevor der erste Container startet**, mit dem Katalog auf der Fehlerausgabe: ein
+Tippfehler darf keinen dreistündigen Lauf kosten.
+
+Die vollständige Auflösung wird in `run.json` unter `roleSelection` festgehalten —
+die angegebene Zeichenkette, ihre Herkunft, je Akteur seine Importkanten, je Rolle
+ihre Erwartung, der Katalog, gegen den aufgelöst wurde, und jede beim Auflösen
+erhobene Warnung. Die Herkunft nimmt einen von vier Werten an (`default-all`,
+`selected`, `declared`, `selected-and-contradicted`), und **jedes erzeugte Dokument
+nennt ihn**.
+
+#### Die Selbstauskunft des Prüfgegenstands wird mitgeprüft
+
+Vor dem Start der Suite wird `/metadata` des Prüfgegenstands gelesen und das
+Dokument als `sut-capabilitystatement.json` im Laufverzeichnis abgelegt — und zwar
+nur, wenn es als `CapabilityStatement` auswertbar ist; eine unter diesem Namen
+abgelegte HTML-Fehlerseite wäre ein Zitat auf ein Dokument, das nicht aussagt, was
+der Bericht behauptet. Jede Akteursdefinition der ISiK verlangt von einem
+umsetzenden System, dass sein eigenes `CapabilityStatement` `kind = instance`
+trägt, Software und Version benennt und in `instantiates` die kanonische URL jeder
+umgesetzten Rolle aufführt.
+
+**Die offizielle Testsuite prüft dies nicht.** Sie fragt den Server nach den
+Fähigkeiten, von denen ihr gesagt wurde, er habe sie, und nie danach, ob der Server
+selbst sie behauptet. Ein System könnte damit jeden Prüffall eines Akteurs bestehen
+und gleichwohl ein `CapabilityStatement` veröffentlichen, das keinen Akteur
+ausweist — und genau darauf würde ein Client handeln, der Fähigkeiten über
+Discovery ermittelt.
+
+Die Prüfung ist deshalb eine eigene, und ihre Befunde werden als Befunde geführt:
+in `analysis/results.md` Abschnitt 1 unter dem Code der jeweils verletzten
+Anforderung (`kind-not-instance` und so fort) und in Abschnitt 4.1 jeder
+`GAP-ANALYSIS*.md` unter eigenen Kennungen der Form `DECL-nnn`. Sie werden
+**bewusst nicht** zu den Lücken gezählt: kein Szenario des offiziellen Berichts
+sichert sie zu, und sie mitzuzählen bräche die Abrechnung, die belegt, dass jeder
+fehlgeschlagene Fall erfasst ist.
+
+Widerspricht die Selbstauskunft der Auswahl, so **setzt sie sie nicht außer
+Kraft**: die Herkunft lautet dann `selected-and-contradicted`, beide Angaben werden
+genannt, und maßgeblich bleibt die Auswahl. Andernfalls könnte sich ein System, das
+eine Rolle in `instantiates` auslässt, genau denjenigen Prüfungen entziehen, die
+den Mangel aufgedeckt hätten. Rollen, die der Prüfgegenstand über die Auswahl
+hinaus deklariert, werden **ohne Bewertung** berichtet — ein System darf mehr
+umsetzen als ein Durchgang messen konnte, und die einzige belastbare Aussage ist,
+dass diese Behauptungen hier nicht geprüft wurden. Fehlt `/metadata`, gilt das
+nicht als bestanden: die Dokumente halten fest, dass die Deklaration nicht geprüft
+wurde.
+
 ### Testfallauswahl
 
 | Stufe | Tag-Ausdruck |
@@ -266,7 +433,7 @@ Diese Ausdrücke sind die Voreinstellungen der Maven-Profile der Testsuite selbs
 und **entsprechen dem offiziellen Zertifizierungsumfang**: alle verpflichtenden
 Testfälle, keine optionalen.
 
-Der zusätzliche Lauf eines Durchgangs mit `CONNECT_ENABLE=true` verwendet
+Der zusätzliche Lauf eines Durchgangs mit dem Modul `Connect` verwendet
 `@Stufe5 and @Connect and (not @Optional)`. Das ist **eine Teilmenge** des
 offiziellen Umfangs der Stufe 5 und kein anderer Umfang: der Ausdruck wählt das
 Modul mit dem Tag der Suite selbst aus und behält deren `(not @Optional)` bei, so
@@ -327,9 +494,11 @@ Alle fünf ISiK-Module werden in beiden Stufen vollständig geprüft.
 Die Generation 3.x der Testsuite gliedert die Stufe 5 feiner und führt neben den
 oben genannten weitere Module, darunter `Connect` mit **32 Prüffällen**. Diese 32
 Fälle sind Teil des offiziellen Umfangs der Stufe 5 und werden in jedem Durchgang
-ausgeführt — `@Connect` trägt kein `@Optional`. Ohne Autorisierungsserver legen sie
-dabei kein Zugriffstoken vor; welche Folge das hat und wie ein Durchgang sie
-zusätzlich mit Token messen kann, steht in
+ausgeführt — `@Connect` trägt kein `@Optional`. Im vollständigen Lauf legen sie
+dabei kein Zugriffstoken vor; der zusätzliche Lauf des Moduls, der sie mit Token
+misst, ist der Regelfall und entfällt nur auf einem Host unterhalb der
+Untergrenze oder auf Anweisung der bedienenden Person. Welche Folge das jeweils
+hat, steht in
 [02-bestaetigungsverfahren.md](02-bestaetigungsverfahren.md) und
 [03-ergebnisse.md](03-ergebnisse.md).
 
@@ -411,11 +580,21 @@ referenzieren, ihre eigenen Vertragsdateien aber nicht definieren
 | `<variant>/official/test-report.zip` | Gematik / TITUS | **maßgeblich** — Artefakt des Bestätigungsverfahrens |
 | `analysis/results.md` | prüfende Stelle | abgeleitet; jede Aussage zitiert die belegende Datei im offiziellen Bericht |
 | `GAP-ANALYSIS.md` | Produktentwicklung InterSystems | abgeleitet und auslegend, englischsprachig; **keine regulatorische Dokumentation** |
+| `GAP-ANALYSIS-<Akteur>.md` | Produktentwicklung InterSystems | dieselben Befunde, gewichtet gegen die Anforderungen **eines** Akteurs — je Akteur, gegen den der Durchgang gelesen wurde, ein Dokument neben dem zusammengefassten |
 | `CASE-EVIDENCE.md` | Produktentwicklung InterSystems | abgeleitet, englischsprachig; Anhang der Lückenanalyse mit einer Klausel je fehlgeschlagenem Fall; **keine regulatorische Dokumentation** |
 
 Die Trennung ist beabsichtigt: die Auslegung liegt in einer anders benannten Datei
 im Wurzelverzeichnis des Nachweisdatensatzes und nicht unter `analysis/`, damit
 Nachweis und Auslegung auf den ersten Blick unterscheidbar bleiben.
+
+Die Dokumente je Akteur entstehen **aus derselben Messung** und enthalten dieselben
+Einträge unter denselben Kennungen; gewichtet wird lediglich unterschiedlich. Ein
+Dokument je Akteur wird erzeugt, sobald die Auswahl mehr als einen Akteur umfasst —
+also auch im Vorgabefall, in dem alle Akteure angenommen werden. Umfasst sie genau
+einen, bleibt es bei `GAP-ANALYSIS.md`, denn dieses ist dann bereits gegen genau
+diesen Akteur geschrieben. Welche Dokumente ein Durchgang erzeugt hat, führt
+`gap-analysis.json` unter `documents` auf; dieselbe Liste wird in
+`analysis/MANIFEST.txt` mit Prüfsumme nachgewiesen.
 
 Näheres zur Bewertung eines Ergebnisses in
 [03-ergebnisse.md](03-ergebnisse.md), zum Ablauf in

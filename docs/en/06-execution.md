@@ -8,14 +8,16 @@ make preflight  →  resolve  →  packages  →  up  →  seed  →  test  → 
                                                     test-stufe3, then
                                                     test-stufe5 — serialised
                                                               │
-                                                    then, only with
-                                                    CONNECT_ENABLE=true:
+                                                    then, only with the
+                                                    Connect module:
                                                     tokens, then test-connect
 ```
 
 `make all` runs the chain end to end, and the two conformance runs dominate it —
 bring-up is a rounding error by comparison. Measured on two hosts, both
-`PACKAGE_SOURCE=refv`:
+`PACKAGE_SOURCE=refv`, both against **suite 2.7.0** (506 cases at Stufe 3, 895 at
+Stufe 5); suite 3.0.9, which has no Stufe 3 and 1 233 Stufe 5 cases, is measured
+separately below:
 
 | Phase | 8 vCPU / 31 GiB | 16 vCPU / 62 GiB | Note |
 |---|---|---|---|
@@ -23,7 +25,7 @@ bring-up is a rounding error by comparison. Measured on two hosts, both
 | `up` — reuse path, namespaces already present | **7s** | **0s** | What a re-run of an existing instance costs |
 | `seed` | under a minute | **22s** | 131 resources across both endpoints, each read back and `$validate`d |
 | `test-stufe3` | **1250 s** (20m50s) | **1084 s** (18m4s) | 506 cases. Completes inside the JVM's default heap |
-| `test-stufe5` | **2050 s** (34m10s) | **1803 s** (30m3s) | 895 cases, **with `TESTSUITE_HEAP_MAX=16g`**. Without it the level does not finish at all — see below |
+| `test-stufe5` | **2050 s** (34m10s) | **1803 s** (30m3s) | 895 cases, **with `TESTSUITE_HEAP_MAX=16g`**. Without it the level does not finish at all — see below. Suite 3.0.9's Stufe 5 needs 32g and took **2407 s** for its 1 233 cases |
 | `report` + `gap-report` | under a minute | **23s** | Pure functions of the archives |
 | Full `make all`, cold | ~1h05m, summed | **54m**, timed | Only the 16 vCPU round was driven as one `make all`, 08:47:13 to 09:41:44 UTC, image pulls included |
 
@@ -40,12 +42,32 @@ machine does not buy anything like twice the speed. The larger host is worth hav
 for the heap headroom described below, not for the throughput. Sizing guidance is in
 [INSTALL.md](../../INSTALL.md#2-hardware).
 
-**More heap bought nothing either — and that is the point.** Stufe 5 re-run on the
-16 vCPU host at `TESTSUITE_HEAP_MAX=32g` took **1838 s** (30m38s) against **1803 s**
-(30m03s) at 16g — the same within noise — and produced *identical* verdicts: 839 of
-895 passed both times, the same 86 failing cases, the same 33 distinct defects. So
-16g is not a performance setting that more of improves; it is a threshold. Below it
-the level is lost, above it nothing changes.
+**More heap bought nothing either — and that is the point.** Stufe 5 of 2.7.0
+re-run on the 16 vCPU host at `TESTSUITE_HEAP_MAX=32g` took **1838 s** (30m38s)
+against **1803 s** (30m03s) at 16g — the same within noise — and produced
+*identical* verdicts: 839 of 895 passed both times, the same 86 failing cases, the
+same 33 distinct defects. So 16g is not a performance setting that more of
+improves; it is a threshold. Below it the level is lost, above it nothing changes.
+
+**The threshold belongs to the suite, not to this rig.** Suite 3.0.9's Stufe 5
+executes **1 233** cases against 2.7.0's 895, and 16g does not complete it. On the
+same 16 vCPU / 62 GiB host, round `run-20261203T133104Z` was first launched at 16g
+and lost the level to the stall described below: progress fell from ~1 600 to ~40
+log lines per two-minute interval, the first `OutOfMemoryError` appeared **42
+minutes** in carrying an Rbel frame (`AbstractJacksonConverter.convertArray`), and
+the run was stopped at 48 minutes. Relaunched at 32g against the same `RUN_ID`, it
+executed all 1 233 cases in **2 407 s** (40m07s) with **zero** `OutOfMemoryError`;
+the container's resident set was 18 GiB at 12 minutes, 29.4 GiB at 22 and 33.8 GiB
+at 30. The `Connect` variant then took **108 s** for its 32 cases.
+
+No value between 16g and 32g has been run on either suite, so 16g is not a floor
+3.0.9 narrowly exceeds — it is the largest value *known to fail* there. The rig
+acts on the two measured values rather than on prose: `suite_min_heap_gib()` in
+[scripts/lib.sh](../../scripts/lib.sh) holds 16 for a 2.x suite and 32 for a 3.x
+one, `make preflight` **refuses** a round configured below it, and the RAM floor it
+warns at is derived from the same number — the heap plus about 8 GiB for IRIS, the
+Web Gateway and the host, plus 2 GiB for a `Connect` round. So 24 GiB with 2.7.0,
+40 GiB with 3.0.9, and 26 and 42 respectively with the module.
 
 One consequence of re-running a level into an existing round: it **overwrites** that
 level's archives and `run.json` rather than adding to them, because the round
@@ -189,6 +211,119 @@ The value is exported into the compose environment explicitly rather than left t
 the compose default, so the string that ran and the string recorded in `run.json`
 are the same string.
 
+## Which Akteur the round is read against
+
+ISiK states its requirements against a **Rolle** — a `CapabilityStatement` naming
+interactions, search parameters and profiles — and binds confirmation to an
+**Akteur**, a `CapabilityStatement` that declares no capability of its own but
+imports a set of Rollen, each with `SHALL` or `MAY` in
+`ExtensionISiKCapabilityStatementImportsExpectation`. `de.gematik.isik 5.1.3`
+ships 32 of them: 10 Akteure, 22 Rollen, 50 import edges, of which 48 are `SHALL`
+and 2 `MAY` (both on `ISiKCapabilityStatementDokumentenServerAkteur`, for
+`MetadatenErzeugenRolle` and `MetadatenUpdateRolle`).
+
+The selection **does not narrow what is executed**. One complete run is executed
+and attributed afterwards. The ten Akteure overlap heavily: their import closures
+sum to 546 feature selections over the 188 distinct features that exist, so
+measuring each separately would be five rounds' work for the same evidence. What
+the selection changes is what the results *mean*.
+
+The attribution is upstream's own: each feature file carries the Rolle it tests as
+a Cucumber tag, and `gap-analysis/build_index.py` resolves that tag against the
+loaded `CapabilityStatement`s three ways — the canonical's last segment, the same
+without the `ISiKCapabilityStatement` prefix (which is how 3.0.9 writes its two
+Akteur tags), and the statement's `name` (which is how 2.7.0 tags the Terminologie
+Rolle, under the doubled-prefix name above). A tag that still resolves to nothing
+is recorded as a note in the index and reported, never silently dropped: it would
+otherwise empty a selection set, and a report scoped to an empty set reads as "no
+gaps" rather than as "nothing was measured".
+
+| Set by | Scope | Recorded in `run.json` as |
+|---|---|---|
+| `ISIK_ROLES` in `.env` | every round | `ISIK_ROLES in <path>` |
+| `make … ROLES=…`, i.e. `--roles=` on [60-run-tests.sh](../../scripts/60-run-tests.sh) | one invocation | `command line (--roles)` |
+| neither | every Akteur the loaded ISiK packages define | `unset - every Akteur the loaded ISiK packages define` |
+
+Akteur names, Rolle names, canonical URLs and `all` are accepted, comma-separated;
+the `ISiKCapabilityStatement` prefix is optional and matching ignores case and
+punctuation. A statement's own `CapabilityStatement.name` is accepted too, which
+matters because three of 5.1.3's names are not the canonical's last segment:
+`ISiK-CapabilityStatementBasisServerAkteur` (stray hyphen),
+`ISiKCapabilityStatementVitalSignStandardSource Rolle` (embedded space) and
+`ISiKCapabilityISiKCapabilityStatementTerminologieRolle` (the prefix doubled, which
+no amount of prefix-stripping reduces to `TerminologieRolle`). An operator reading
+the names out of the published implementation guide types what the guide shows.
+Names are matched only after the canonicals and only where they collide with none,
+so a free-text name can never make a canonical ambiguous; the one name carrying a
+space cannot be given as a single argument, because the selection splits on spaces
+as well as commas — give its canonical id, which `make roles` prints.
+
+`make roles` prints the catalogue, Akteure first, then the Rollen, and last — if
+the loaded packages contain any — the `CapabilityStatement`s that no Akteur
+imports. Those are selectable and are counted apart from the Rollen: under suite
+2.7.0 they are the seven ISiK Stufe 3 module statements, which nothing imports
+because ISiK 3 has no Akteur/Rolle model, and a scope consisting of one of them
+blocks no confirmation. An unknown name **stops the round before the container
+starts**, with the catalogue on stderr — a typo must not cost a three-hour run. `ROLES=` is passed as an argument rather than exported, because
+the scripts source `.env` after the environment is set up and an exported
+`ISIK_ROLES` would be overwritten by the file's value, leaving the round
+recording one scope and applying another.
+
+The resolution is written whole into `run.json` under `roleSelection`: the
+requested string, its provenance, each Akteur with its own import edges, each
+Rolle with its expectation, the catalogue the names were resolved against, and
+any warning raised while resolving. Provenance takes one of four values —
+`default-all`, `selected`, `declared`, `selected-and-contradicted` — and every
+generated document states which, because a count of gaps means nothing without
+the scope it was counted in.
+
+`role_selection.py --assumption en|de` prints that statement — heading, prose and
+table — for a selection resolved on the spot, without a round. Every report this
+rig writes carries the English one, including `analysis/results.md`, whose reader
+is a German inspector: the submitted archive and every citation into it are
+English. The German wording exists for the authored regulatory documents in
+[../de/](../de/), and this switch is how an authored paragraph is checked against
+the generated one rather than paraphrasing it.
+
+The census the whole attribution rests on is itself asserted, by `make check`
+§5c against `scripts/lib/role_census.py` — see
+[09-known-limitations.md](09-known-limitations.md#what-a-result-from-this-rig-does-and-does-not-prove)
+for what a mismatch means and what it deliberately does not claim.
+
+### The round tests the SUT's own declaration
+
+Before the suite starts, the round reads the SUT's `/metadata` and stores the
+document in the run archive as `sut-capabilitystatement.json`, so the statement
+the declaration test judges is the one the scenarios were executed against. It is
+stored only if it parses as a `CapabilityStatement`: an HTML error page saved
+under that name would be a citation to a document that does not say what the
+report claims. Every ISiK Akteur definition requires of
+an implementing system that its own statement be `kind = instance`, name its
+software and version, and list in `instantiates` the canonical of every Rolle it
+implements. **The official suite does not check this** — it asks the server for
+the capabilities it was told the server has, never whether the server says it has
+them — so a system could pass every scenario of an Akteur while publishing a
+`CapabilityStatement` that claims no Akteur at all, which is exactly what a client
+performing capability discovery would act on.
+
+The check is therefore ours, and its findings are reported as findings: in
+`analysis/results.md` section 1 under the code of the requirement each one
+violates (`kind-not-instance`, and so on), and in each `GAP-ANALYSIS*.md` section
+4.1 under `DECL-nnn` ids of their own. They are deliberately **not** counted among
+the gaps — no scenario of the official report asserts them, and folding them in would
+break the reconciliation that proves every failing case is accounted for.
+
+A declaration that contradicts the selection does not override it: provenance
+becomes `selected-and-contradicted`, both are stated, and the selection governs.
+A system that omitted a Rolle from `instantiates` would otherwise excuse itself
+from precisely the tests that would have found it missing. Rollen the SUT declares
+beyond the selection are reported without a verdict — a system may implement more
+than a round measures, and the only defensible statement is that those claims were
+not tested here.
+
+Absent `/metadata` is not a pass: the documents say the declaration was not
+tested.
+
 ## Watching a run
 
 The container's entire output is streamed to
@@ -222,15 +357,16 @@ Polling is every 15 s.
 
 ## Stufe 5 needs heap, and running short of it costs the whole level
 
-**`TESTSUITE_HEAP_MAX=16g` is not a performance tunable.** It is the difference
+**`TESTSUITE_HEAP_MAX` is not a performance tunable.** It is the difference
 between a Stufe 5 round that finishes and one that is lost after hours while
 appearing healthy the entire time. This was measured, not anticipated.
 
 Tiger's `RbelLogger` retains a **parsed tree of every HTTP message of the whole
 run** — that retention is what makes `tgrCurrentResponse`-style assertions and the
 traffic log possible. Stufe 5 sends several times Stufe 3's traffic, and the run
-does not release it, so the heap grows monotonically across the level. On the lab
-host (8 vCPU, 31 GiB) at roughly 600 of Stufe 5's 895 cases:
+does not release it, so the heap grows monotonically across the level and **the
+value a level needs scales with the number of cases it executes**. On the lab
+host (8 vCPU, 31 GiB), suite 2.7.0, at roughly 600 of Stufe 5's 895 cases:
 
 | | Before | After |
 |---|---|---|
@@ -244,6 +380,13 @@ The mechanism: once the heap is full the Rbel parser threads die of
 continuing. The remaining 281 cases projected to about **9 hours** against the 3-hour
 `TESTSUITE_TIMEOUT` — and a timed-out run produces **no archive at all**, so the
 level would have been lost entirely.
+
+Suite 3.0.9 reproduced all of it at **16g** on a 62 GiB host: its 1 233 cases
+exhausted the value 2.7.0's 895 completed inside. The two measured values —
+16g for a 2.x suite, 32g for a 3.x one — are held in `suite_min_heap_gib()` in
+[scripts/lib.sh](../../scripts/lib.sh), which is also where the RAM floor
+`make preflight` expects is derived from. Nothing between them has been run on
+either suite.
 
 Three things make this genuinely hard to spot, which is why it is documented at
 this length:
@@ -271,7 +414,7 @@ Detection now exists at all three layers:
 
 | Layer | What it does |
 |---|---|
-| `make preflight` | Warns when `TESTSUITE_HEAP_MAX` is unset, or when the host has under 24 GiB |
+| `make preflight` | **Refuses the round** when `TESTSUITE_HEAP_MAX` is below what the pinned suite was measured to need, since that combination is a measurement and not a risk. Warns when it is unset, when it is not a plain GiB value this check can compare, or when the host is below the heap plus the rest of the stack (24 GiB at 16g, 40 at 32g; 2 GiB more for a `Connect` round) |
 | `60-run-tests.sh` | Greps each progress interval for `OutOfMemoryError` and, on the first hit, warns that the run will not finish and names the remedy |
 | `results_report.py` | Raises the **blocking** `scenarioJvmOom` anomaly from the archived `run.log`, so an affected level cannot be read as a conformance result |
 
@@ -287,6 +430,10 @@ The remedy is to re-run the affected level alone, against the same round:
 TESTSUITE_HEAP_MAX=32g make test-stufe5 RUN_ID=run-20260807T084713Z
 make report RUN_ID=run-20260807T084713Z
 ```
+
+This is how round `run-20261203T133104Z` was recovered after its 16g Stufe 5 died
+42 minutes in; there, the relaunch was `make all` under the same `RUN_ID`, which
+re-ran the seed, both variants and the report in one command.
 
 `TESTSUITE_HEAP_MAX` is one of four settings a command line may override —
 `TESTSUITE_TIMEOUT`, `IRIS_BOOTSTRAP_TIMEOUT` and `MANUAL_STUFE` are the others,
@@ -378,6 +525,7 @@ quote away from a syntax error in the very step that writes the evidence.
 | `runId`, `level`, `mavenProfile` | Identity |
 | `variant` | **Which of the round's invocations this archive is** — `stufe3`, `stufe5` or `connect`, and the name of the archive directory. Two of them carry level `Stufe5`, which is why the directory is named after this and not after the level |
 | `scopePartition` | **How this archive's scope relates to the level's official scope.** Four values, below. Read by `results_report.py` rather than inferred from the tag expression, so a restricted archive is never presented as a statement about the whole level |
+| `roleSelection` | **The Akteur(e) and Rolle(n) this archive's results are to be read against, and on whose authority.** The resolver's whole output, embedded rather than referenced: `requested`, `provenance`, the Akteure with their own import edges and expectations, the catalogue they were resolved against, `source` in words, the SUT's own declaration and the findings against it, and the URL `/metadata` was read from. See [above](#which-akteur-the-round-is-read-against) |
 | `authorizationServer` | Connect round only, `null` otherwise: the image and its digest, the issuer, the audience, the grant type (`client_credentials`) and where the token record is to be read — cited at its place **in the bundle**, not at the `run/` path it was written to, since `make clean` deletes that. Never a token value, and never the realm secret |
 | `startedAt`, `finishedAt`, `durationSeconds`, `timedOut` | Timing |
 | `containerExitCode` | Recorded, never acted on |

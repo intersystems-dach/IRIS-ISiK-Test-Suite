@@ -128,6 +128,7 @@ from typing import Any, Iterable, Iterator
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import feature_parser as fp  # noqa: E402  (path set above, by design)
+import role_selection as rs  # noqa: E402  (path set above, by design)
 
 # Every level this tool knows how to read a report for. NOT the levels a given
 # round covers: that is `doc["suiteLevels"]`, passed in with --levels, because
@@ -1594,6 +1595,207 @@ def collect_level(round_: Round, level: str) -> dict | None:
 
 
 # -----------------------------------------------------------------------------
+# What the figures are a statement about: the assumed Akteur, and the module
+# -----------------------------------------------------------------------------
+# ISiK requires of a Rolle and confirms an Akteur - a system acting in one or
+# more Rollen - so a verdict is only meaningful once it is said which Akteur the
+# round was read against. The resolution itself happened before the scenarios
+# ran and is recorded in each archive's run.json; nothing is re-derived here.
+# This document's job is to state it, and to report the ways in which it can be
+# absent, contradicted or inconsistent across the round's archives.
+
+def archive_runs(doc: dict) -> list[tuple[str, dict]]:
+    """(archive directory, that archive's run.json) for every archive present.
+
+    Per archive and not per level, for the reason the section 1 table is per
+    archive: a level measured twice ran two containers, and a round assembled
+    from two `make test-stufe<N>` invocations can have been given a different
+    role selection in each.
+    """
+    out: list[tuple[str, dict]] = []
+    for level in doc["suiteLevels"]:
+        lv = doc["levels"].get(level)
+        if not lv:
+            continue
+        for m in lv.get("measurements") or [lv]:
+            out.append((m["directory"], m.get("run") or {}))
+    return out
+
+
+def role_assumption(doc: dict) -> dict:
+    """The Akteur(e) this round's figures are a statement about.
+
+    Reconciled across the archives by scripts/lib/role_selection.py, which is
+    also what resolved the selection in the first place - so this document and
+    the gap analysis cannot describe the same round differently.
+    """
+    runs = archive_runs(doc)
+    out = rs.reconcile_run_records(
+        {d: r.get("roleSelection") for d, r in runs})
+    out["source"] = "<variant>/run.json"
+    out["sourceKey"] = "roleSelection"
+    out["archivesWithoutRecord"] = sorted(
+        d for d, r in runs if not r.get("roleSelection"))
+    return out
+
+
+def role_anomalies(assumption: dict) -> list[dict]:
+    """The ways the role assumption can fail to support the figures above it."""
+    anomalies: list[dict] = []
+    for directory in assumption.get("archivesWithoutRecord") or []:
+        anomalies.append({
+            "kind": "roleAssumptionAbsent",
+            "detail": (f"{directory}/run.json carries no `roleSelection`, so this "
+                       "document cannot state which Akteur that archive's verdicts "
+                       "are a statement about. The archive predates this rig's "
+                       "Akteur handling; its figures stand, but they are unscoped, "
+                       "and a failing scenario in it cannot be shown to be blocking "
+                       "for any particular Akteur."),
+            "where": f"{directory}/run.json",
+        })
+    if not assumption.get("agreed") and assumption.get("perArchive"):
+        anomalies.append({
+            "kind": "roleAssumptionDisagreement",
+            "detail": assumption["disagreement"],
+            "where": "<variant>/run.json",
+        })
+
+    sel = assumption.get("selection") or {}
+    for warning in sel.get("warnings") or []:
+        anomalies.append({
+            "kind": "roleGraphIncomplete",
+            "detail": (f"{warning}. The Akteur/Rolle graph was read from the FHIR "
+                       "packages this round resolved, so this is a property of the "
+                       "published specification, not of the system under test."),
+            "where": "analysis/results.json",
+        })
+
+    decl = sel.get("declaration") or {}
+    if sel and not decl:
+        anomalies.append({
+            "kind": "roleDeclarationNotTested",
+            "detail": ("no record of the system under test's own role declaration "
+                       "exists for this round, so the requirement that an "
+                       "implementing system publish the Rollen it implements was "
+                       "neither confirmed nor refuted."),
+            "where": "<variant>/run.json",
+        })
+    elif decl and not decl.get("checked"):
+        anomalies.append({
+            "kind": "roleDeclarationNotTested",
+            "detail": ("the system under test's `/metadata` did not answer with a "
+                       "CapabilityStatement before the scenarios ran, so whether "
+                       "it declares the Rollen it is measured against could not be "
+                       "tested. The conformance scenarios are unaffected; this one "
+                       "requirement is untested."),
+            "where": (sel.get("declarationSourceUrl")
+                      or "<variant>/sut-capabilitystatement.json"),
+        })
+    # The declaration FINDINGS are deliberately not anomalies. Section 7 opens
+    # by telling the reader that what follows are properties of the run and not
+    # conformance findings, and these are conformance findings about the system
+    # under test. They are rendered in section 1 next to the assumption they are
+    # against, and gap-analysis/gap_report.py reads them out of
+    # analysis/results.json and raises them as gaps, which is what they are.
+    return anomalies
+
+
+def connect_module(doc: dict) -> dict:
+    """Whether this round deployed an authorization server, and if not, why.
+
+    The @Connect scenarios are part of Stufe 5's official scope and run in the
+    complete archive whether or not one exists; what an authorization server
+    adds is a second measurement of that module on real access tokens. So its
+    absence narrows the EVIDENCE rather than the scope, and has to be stated as
+    such - a reader who finds no `connect/` archive is otherwise left to guess
+    whether the module was skipped, failed to start, or was never asked for.
+    """
+    runs = archive_runs(doc)
+    recorded = {d: r["connect"] for d, r in runs if r.get("connect")}
+    out = {
+        "source": "<variant>/run.json",
+        "sourceKey": "connect",
+        "perArchive": recorded,
+        "measuredOnRealTokens": any(
+            d == "connect" for d, _ in runs),
+        "mode": None,
+        "deployed": None,
+        "absentReason": None,
+        "agreed": True,
+    }
+    if not recorded:
+        return out
+    fingerprints = {(c.get("mode"), bool(c.get("deployed")), c.get("absentReason"))
+                    for c in recorded.values()}
+    first = next(iter(recorded.values()))
+    out["mode"] = first.get("mode")
+    out["deployed"] = bool(first.get("deployed"))
+    out["absentReason"] = first.get("absentReason")
+    out["agreed"] = len(fingerprints) == 1
+    return out
+
+
+def connect_anomalies(connect: dict, doc: dict) -> list[dict]:
+    """The ways a missing Connect measurement can go unexplained."""
+    anomalies: list[dict] = []
+    if not connect.get("perArchive"):
+        return anomalies
+    # Only Stufe 5 carries the module, so a Stufe 3 round says nothing about it.
+    if "Stufe5" not in doc.get("levels", {}):
+        return anomalies
+    if not connect.get("agreed"):
+        anomalies.append({
+            "kind": "connectModeDisagreement",
+            "detail": ("the archives of this round recorded different states for "
+                       "the authorization server ("
+                       + "; ".join(
+                           f"{d}: mode={c.get('mode')}, "
+                           f"deployed={bool(c.get('deployed'))}"
+                           for d, c in sorted(connect["perArchive"].items()))
+                       + "). They were not all run under one configuration, so no "
+                         "single statement about the round's token handling is "
+                         "true of all of them."),
+            "where": "<variant>/run.json",
+        })
+    if connect.get("measuredOnRealTokens"):
+        return anomalies
+    if connect.get("mode") == "false":
+        anomalies.append({
+            "kind": "connectEvidenceAbsent",
+            "detail": ("this round deployed no authorization server "
+                       "(`CONNECT_ENABLE=false`), so the @Connect scenarios were "
+                       "measured only under the complete-scope configuration, "
+                       "without a real access token. Their verdicts stand as "
+                       "measured and are part of the official report; what this "
+                       "round does not hold is evidence that the module's token "
+                       "validation was exercised."),
+            "where": "provenance/env.resolved.txt",
+        })
+    elif connect.get("deployed") is False:
+        anomalies.append({
+            "kind": "connectModuleSuppressed",
+            "detail": ("the authorization server was asked for but not deployed: "
+                       + (connect.get("absentReason")
+                          or "no reason was recorded")
+                       + ". The @Connect scenarios were therefore measured only "
+                         "under the complete-scope configuration, without a real "
+                         "access token."),
+            "where": "run/connect-unsupported.json",
+        })
+    else:
+        anomalies.append({
+            "kind": "connectArchiveMissing",
+            "detail": ("an authorization server was deployed for this round, but "
+                       "no `connect/` archive exists. The second measurement on "
+                       "real access tokens either was not run or did not produce "
+                       "a report; `make test-connect RUN_ID=<id>` adds it to this "
+                       "round without re-running the complete scope."),
+            "where": "connect/",
+        })
+    return anomalies
+
+
+# -----------------------------------------------------------------------------
 # Markdown rendering
 # -----------------------------------------------------------------------------
 
@@ -1620,6 +1822,139 @@ def cite(case: dict) -> str:
     elif case.get("featureLine"):
         line = case["featureLine"]
     return f"{case['feature']}:{line}" if line else case["feature"]
+
+
+def render_role_assumption(doc: dict, w) -> None:
+    """Section 1's statement of which Akteur the figures below are about.
+
+    Placed before the counts, not after them. ISiK confirms an Akteur, and the
+    same failing scenario is a blocking defect for one Akteur and irrelevant to
+    another, so a reader who reaches section 2 without having been told which
+    Akteur was assumed has been given numbers they cannot act on.
+
+    `w` is the caller's line sink, so this writes into the same document stream
+    as the rest of render_markdown.
+    """
+    assumption = doc.get("roleAssumption") or {}
+    sel = assumption.get("selection")
+    w(f"### {rs.ASSUMPTION_HEADING['en']}")
+    w("")
+    if not sel:
+        w("> **This round records no role assumption.** "
+          + cell(assumption.get("disagreement")))
+        w(">")
+        w("> Every figure below is therefore unscoped: it says how many scenarios of")
+        w("> the suite passed, not how many of the requirements of any one Akteur were")
+        w("> met. Re-running the round with this rig's current scripts records the")
+        w("> assumption; nothing about the measurement itself changes.")
+        w("")
+    else:
+        # One paragraph per line, blank-separated: the second is a statement
+        # about THIS round's provenance and must not run into the first, which
+        # is the general rule.
+        for line in rs.assumption_prose(sel, "en"):
+            w(line)
+            w("")
+        w("| | |")
+        w("|---|---|")
+        for label, value in rs.assumption_rows(sel, "en"):
+            w(f"| {label} | {value} |")
+        w("")
+        if assumption.get("widest"):
+            w("> **The archives of this round were not all read against the same")
+            w("> Akteur.** The table above states the widest of the assumptions, which")
+            w("> is not the round's: there is no single one. Each archive's own")
+            w("> assumption is in its `run.json`, and the anomaly table in section 7")
+            w("> names them.")
+            w("")
+        w(f"Source: `{assumption.get('source')}`, key "
+          f"`{assumption.get('sourceKey')}`, written by")
+        w("`scripts/60-run-tests.sh` before the scenarios ran. The resolution is")
+        w("performed by `scripts/lib/role_selection.py` against the Akteur/Rolle graph")
+        w("`gap-analysis/build_index.py` builds from the FHIR packages this round")
+        w("resolved, so it describes the specification as published rather than as")
+        w("summarised here.")
+        w("")
+        w("Selecting a role changes **nothing** about which scenarios ran: the suite")
+        w("executes its full scope, and the selection governs only how the results are")
+        w("weighted. The per-Akteur gap analyses in `analysis/` are the same")
+        w("measurements read against each Akteur's requirements in turn.")
+        w("")
+
+        # The declaration test, which the official suite does not perform. Its
+        # findings are conformance findings about the SUT and are stated as such,
+        # with the requirement each one is against.
+        decl = sel.get("declaration") or {}
+        findings = rs.declaration_findings_rows(decl)
+        if findings:
+            w("#### The system under test's own role declaration")
+            w("")
+            w("Each ISiK Akteur definition requires of an implementing system that its")
+            w("own `CapabilityStatement` be a `kind = instance` statement, name its")
+            w("software and version, and list in `instantiates` the canonical of every")
+            w("Rolle it implements. The official suite does not test this - it asks the")
+            w("server for the capabilities it was told to have, never whether the server")
+            w("says it has them - so these are findings this rig raises and the official")
+            w("report does not contain.")
+            w("")
+            w("| Finding | Requirement | Observed |")
+            w("|---|---|---|")
+            for code, requirement, observed in findings:
+                w(f"| `{code}` | {cell(requirement, 400)} | {cell(observed, 300)} |")
+            w("")
+            w(f"Source: `{cell(sel.get('declarationSource'))}`, the response of")
+            w(f"`{cell(sel.get('declarationSourceUrl'))}` captured before the scenarios")
+            w("ran and archived with this round.")
+            w("")
+            if decl.get("undeclaredBeyondSelection"):
+                w("The system additionally declares "
+                  + ", ".join(f"`{u.rsplit('/', 1)[-1]}`"
+                              for u in decl["undeclaredBeyondSelection"])
+                  + ", which this round did not measure. No verdict is reported for")
+                w("those claims.")
+                w("")
+
+
+def render_connect_module(doc: dict, w) -> None:
+    """Section 1's statement of whether an authorization server was deployed.
+
+    Written whether or not one was: an absent `connect/` archive otherwise
+    leaves the reader to guess between "not asked for", "the host could not
+    carry it" and "it failed", and those have different consequences for what
+    the round is evidence of.
+    """
+    connect = doc.get("connectModule") or {}
+    # No record at all: a round from before the module existed. Silence is
+    # correct - there is nothing to say about it, and an invented row would be
+    # a statement this document cannot support.
+    if not connect.get("perArchive"):
+        return
+    # Only Stufe 5 carries the @Connect module, so a Stufe 3 round says nothing
+    # about it either way.
+    if "Stufe5" not in doc.get("levels", {}):
+        return
+
+    w("### The ISiK Connect module")
+    w("")
+    w("The `@Connect` scenarios are part of Stufe 5's official scope and ran in the")
+    w("complete archive regardless. What an authorization server adds is a **second**")
+    w("measurement of that module, on real access tokens against the TLS endpoint -")
+    w("evidence that the module's token validation was exercised rather than")
+    w("merely reached.")
+    w("")
+    w("| | |")
+    w("|---|---|")
+    w(f"| Requested (`CONNECT_ENABLE`) | {cell(connect.get('mode'))} |")
+    w("| Authorization server deployed | "
+      + ("yes" if connect.get("deployed") else "no") + " |")
+    if connect.get("absentReason"):
+        w(f"| Why not | {cell(connect['absentReason'], 400)} |")
+    w("| Measured on real access tokens | "
+      + ("yes, see the `connect/` archive"
+         if connect.get("measuredOnRealTokens") else "no") + " |")
+    w("")
+    w(f"Source: `{connect.get('source')}`, key `{connect.get('sourceKey')}`.")
+    w("")
 
 
 def render_markdown(doc: dict, run_root: Path) -> str:
@@ -1785,6 +2120,9 @@ def render_markdown(doc: dict, run_root: Path) -> str:
         w("> tag expression other than the official certification scope. Its report must")
         w("> not be submitted for the *Bestätigungsverfahren*.")
         w("")
+
+    render_role_assumption(doc, w)
+    render_connect_module(doc, w)
 
     # --- credentials ----------------------------------------------------------
     # Stated in full, deliberately. The rig is a lab instance brought up for one
@@ -2518,6 +2856,14 @@ def main() -> int:
                        "round."),
             "where": ".",
         })
+
+    # What the figures are a statement about. After the levels, because it is
+    # read out of the archives they collected, and before the remaining
+    # anomalies, because the role assumption raises some of its own.
+    doc["roleAssumption"] = role_assumption(doc)
+    doc["anomalies"].extend(role_anomalies(doc["roleAssumption"]))
+    doc["connectModule"] = connect_module(doc)
+    doc["anomalies"].extend(connect_anomalies(doc["connectModule"], doc))
 
     for note in index.ambiguous:
         doc["anomalies"].append({

@@ -290,6 +290,21 @@ suite_tiger_dir() {
   esac
 }
 
+# The scenario heap each generation has been MEASURED to complete Stufe 5 with,
+# in GiB. These are not floors derived from a model of the suite: 2.7.0's Stufe 5
+# (895 cases) completed at 16g and died of OutOfMemoryError below it, 3.0.9's
+# (1233 cases) died at 16g and completed at 32g, and no value between the two has
+# ever been run. The full measurement of both rounds is in TESTSUITE_HEAP_MAX in
+# .env.example. The number matters here rather than only in prose because the rig
+# acts on it twice: 00-preflight.sh refuses a round whose TESTSUITE_HEAP_MAX is
+# below it, and derives its RAM warning from it plus the rest of the stack.
+suite_min_heap_gib() {
+  case "$(suite_generation)" in
+    2x) printf '16' ;;
+    3x) printf '32' ;;
+  esac
+}
+
 # The authored FHIR bodies. The shared `common/` tree is generation-independent
 # by construction - a body there carries {{<ns>.<key>}} placeholders and no
 # literal ID - so both generations read it, and each adds its own tree for the
@@ -389,17 +404,98 @@ suite_tiger_baselines() {
 # authentication posture the SUT is left in. A round is one configuration or the
 # other, and every script must agree on which.
 #
-# Accepts true/1/yes in any case, because this value is typed into .env by hand.
-# Anything else - including an empty or unset value - is false, so a round
-# behaves exactly as it did before this feature existed unless it was asked not
-# to. A value that is neither is rejected rather than guessed: `CONNECT_ENABLE=ture`
-# must not silently produce a round that reports Connect scenarios as excluded.
-connect_enabled() {
-  case "$(printf '%s' "${CONNECT_ENABLE:-false}" | tr '[:upper:]' '[:lower:]')" in
-    true|1|yes)   return 0 ;;
-    false|0|no|'') return 1 ;;
-    *) die "CONNECT_ENABLE='${CONNECT_ENABLE}' is not a boolean - use true or false" ;;
+# THREE STATES, not two. The 32 Connect cases are mandatory cases of Stufe 5, so
+# the module runs by default; but it needs ~1.1 GiB of host memory the other nine
+# modules do not, and a host that cannot supply that must not produce an archive
+# that silently omits a mandatory module. Those are two different questions, and
+# CONNECT_ENABLE answers both:
+#
+#   auto   run it if this host can carry it, drop it loudly if not (the default)
+#   true   required - `make preflight` stops a round on a host below the floor
+#   false  the operator objects - not deployed at all
+#
+# Accepts the usual spellings in any case, because this value is typed into .env
+# by hand. An unset value is `auto`: the module is part of the level, so its
+# absence has to be a decision somebody made. A value that is none of these is
+# rejected rather than guessed - `CONNECT_ENABLE=ture` must not silently produce
+# a round that reports Connect scenarios as excluded.
+connect_mode() {
+  case "$(printf '%s' "${CONNECT_ENABLE:-auto}" | tr '[:upper:]' '[:lower:]')" in
+    auto|'')      printf 'auto' ;;
+    true|1|yes)   printf 'true' ;;
+    false|0|no)   printf 'false' ;;
+    *) die "CONNECT_ENABLE='${CONNECT_ENABLE}' is not one of auto, true or false.
+  auto  = run the Connect module if this host can carry it (the default)
+  true  = require it; stop the round on a host that cannot
+  false = do not deploy it" ;;
   esac
+}
+
+# Whether the operator requires the module, as opposed to accepting it. Only
+# `true` does; `auto` is the rig's choice and yields to the hardware.
+connect_required() { [[ "$(connect_mode)" == true ]]; }
+
+# Written by 00-preflight.sh when the host is below the Connect floor and the mode
+# is `auto`. Its existence is the record that the module was dropped for hardware
+# and not by choice: run.json carries its contents, so the reports can state the
+# reason instead of leaving the module unaccounted for. Removed by preflight as
+# soon as the host clears the floor, and by `make clean` with the rest of run/.
+CONNECT_SUPPRESSED_FILE="${RUN_DIR}/connect-unsupported.json"
+
+# Whether this round deploys the authorization server and the TLS listener.
+#
+# One function rather than a comparison in a dozen places: this is the switch
+# that decides which compose files are in play, which configuration files are
+# rendered, which TLS material is issued and which authentication posture the SUT
+# is left in. A round is one configuration or the other, and every script must
+# agree on which - including about a suppression, which is why the marker is
+# consulted here and not at each call site.
+connect_enabled() {
+  case "$(connect_mode)" in
+    false) return 1 ;;
+    true)  return 0 ;;
+    auto)
+      if [[ -f "$CONNECT_SUPPRESSED_FILE" ]]; then return 1; fi
+      return 0 ;;
+  esac
+}
+
+# The reason the module is absent from this round, as one line, or nothing when
+# it is not absent. Read by the run record and by the generated documentation,
+# which must never present a missing mandatory module without one.
+connect_absent_reason() {
+  case "$(connect_mode)" in
+    false) printf 'CONNECT_ENABLE=false - the module was not deployed by operator decision' ;;
+    auto)
+      if [[ -f "$CONNECT_SUPPRESSED_FILE" ]]; then
+        connect_absent_field reason \
+          'the module was dropped by `make preflight`'
+      fi ;;
+  esac
+}
+
+# What would put the module back in reach, as one line, in the words of the stage
+# that dropped it. Quoted rather than restated because the two causes call for
+# different actions - more hardware, or a different pinned suite - and only
+# 00-preflight.sh knows which one applied.
+connect_absent_cleared_by() {
+  if [[ -f "$CONNECT_SUPPRESSED_FILE" ]]; then
+    connect_absent_field clearedBy \
+      'resolving what `make preflight` recorded and running it again'
+  fi
+}
+
+# One field of the suppression record, with a fallback for a record this rig
+# cannot read. A missing mandatory module must never be presented without a
+# reason, so an unreadable record yields a true-but-vague sentence rather than
+# nothing at all.
+connect_absent_field() {
+  local field="$1" fallback="$2"
+  FIELD="$field" FALLBACK="$fallback" python3 -c 'import json, os, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+print(d.get(os.environ["FIELD"]) or os.environ["FALLBACK"])' \
+    "$CONNECT_SUPPRESSED_FILE" 2>/dev/null \
+    || printf '%s' "$fallback"
 }
 
 # The compose overlay that adds the authorization server and the TLS listener.

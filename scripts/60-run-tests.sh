@@ -104,12 +104,47 @@
 # namespace, the endpoint and the tag that must appear in the tag expression.
 # They differ only for `connect`, which is a second invocation of Stufe 5.
 VARIANT="${1:-}"
+shift || true
 case "$VARIANT" in
   stufe3)  STUFE=stufe3; LEVEL=Stufe3 ;;
   stufe5)  STUFE=stufe5; LEVEL=Stufe5 ;;
   connect) STUFE=stufe5; LEVEL=Stufe5 ;;
-  *) die "usage: 60-run-tests.sh <stufe3|stufe5|connect>" ;;
+  *) die "usage: 60-run-tests.sh <stufe3|stufe5|connect> [--roles=<names>]" ;;
 esac
+
+# --roles overrides ISIK_ROLES for this one invocation and nothing else. It does
+# not change which scenarios execute - see the Akteur/Rolle section of
+# .env.example for why one complete run is executed and attributed afterwards -
+# only which Akteur(e) the results are read against, which decides which findings
+# are blocking and how the gap analysis is partitioned.
+#
+# Held in a variable distinct from ISIK_ROLES so that the run record can state
+# that the value came from the command line rather than the file: a report whose
+# role assumption cannot be traced to whoever made it is not evidence of
+# anything. load_env() is called below and would overwrite an exported ISIK_ROLES
+# with the file's value, which is the same defect the CONFIG_OVERRIDABLE comment
+# in lib.sh describes.
+ROLES_CLI=''
+ROLES_FROM_CLI=false
+while (( $# )); do
+  case "$1" in
+    --roles=*) ROLES_CLI="${1#--roles=}"; ROLES_FROM_CLI=true ;;
+    --roles)
+      # Checked before shifting, not after. `shift` on the last argument
+      # succeeds and leaves $1 unset, so a trailing bare `--roles` would be read
+      # as an empty selection - which is a valid value meaning "every Akteur" -
+      # and the round would silently measure something other than what was
+      # asked for.
+      (( $# >= 2 )) || die "--roles needs a value, for example
+      --roles=BasisServerAkteur     one Akteur
+      --roles=all                   every Akteur, stated explicitly
+  'make roles' lists every name. To mean the default, leave --roles off."
+      ROLES_CLI="$2"; ROLES_FROM_CLI=true; shift ;;
+    *) die "60-run-tests.sh: unknown argument '$1'
+  usage: 60-run-tests.sh <stufe3|stufe5|connect> [--roles=<names>]" ;;
+  esac
+  shift
+done
 
 if [[ "$VARIANT" == connect ]]; then
   step "Running the ISiK ${LEVEL#Stufe} 'Connect' module"
@@ -138,11 +173,28 @@ esac
 # live access tokens, none of which exist in a round that did not ask for them.
 # Refused here with the one thing the operator has to change, rather than failing
 # forty minutes later on a missing bind-mount source.
+#
+# Two reasons it can be absent, and they get different messages because they call
+# for different actions. A suppression is not something the operator can answer by
+# editing CONNECT_ENABLE - the host is too small, or the pinned suite has no such
+# module - and saying "set it to true" would send them round a loop that ends back
+# here. So the recorded reason and the recorded way out are quoted rather than
+# restated: preflight knows which of the two it was, and this stage does not.
 if [[ "$VARIANT" == connect ]] && ! connect_enabled; then
+  if [[ -f "$CONNECT_SUPPRESSED_FILE" ]]; then
+    die "the Connect module was dropped from this round: $(connect_absent_reason).
+
+  'make preflight' recorded that in ${CONNECT_SUPPRESSED_FILE#$REPO_ROOT/}, and asking for this
+  invocation explicitly does not change what it measured. It is cleared by
+  $(connect_absent_cleared_by), after which 'make up' and 'make tokens' precede this
+  invocation.
+  The other nine Stufe 5 modules are unaffected and run with 'make test-stufe5'."
+  fi
   die "the Connect module cannot run with CONNECT_ENABLE=false.
   It is the only ISiK module that authenticates with a bearer token, so it needs
   the authorization server and the TLS listener that compose/authserver.yml adds.
-  Set CONNECT_ENABLE=true in .env (see its section 7) and run 'make up' again.
+  Set CONNECT_ENABLE=auto (the default) or true in .env - see its section 7 - and
+  run 'make up' again.
   The other nine Stufe 5 modules are unaffected and run with 'make test-stufe5'."
 fi
 
@@ -251,6 +303,77 @@ if (( seed_invalid > 0 )); then
   These are TEST DATA defects. Scenarios that read them may fail for reasons that
   are ours, not IRIS's; run.json records this so the analysis can say so."
 fi
+
+# --- the Akteur(e) this round's results are read against ---------------------
+# Resolved here, before anything long-running starts, for two reasons.
+#
+# A typo must be cheap. `--roles=BasisServer` - the Akteur is BasisServerAkteur -
+# is refused in about a second with the full catalogue, instead of after a
+# three-hour run whose reports would then be scoped to nothing.
+#
+# And the SUT's own CapabilityStatement is captured here, BEFORE the suite runs,
+# so the document the declaration test judges is the one the scenarios were
+# executed against. /metadata was already being requested at this point in a
+# Connect round; only the status code was kept and the body thrown away. The body
+# is the evidence: every ISiK Akteur definition requires an implementing system to
+# publish `kind = instance`, its software name and version, and the canonical of
+# each Rolle it implements in `instantiates`. The official suite never asks
+# whether the server says it has the capabilities it was told to have, so without
+# this nothing in the round would test it.
+#
+# Nothing here selects scenarios. The attribution is applied to the results
+# afterwards; see the Akteur/Rolle section of .env.example.
+step "Resolving the Akteur(e) this round is measured against"
+
+mkdir -p "$ARCHIVE_DIR"
+SUT_CAPABILITY_FILE="${ARCHIVE_DIR}/sut-capabilitystatement.json"
+SUT_METADATA_URL="$(sut_base_url_host "$STUFE")/metadata"
+
+# Written only if it parses as a JSON object. An HTML error page or an empty body
+# stored under this name would be a citation to a document that does not say what
+# the report claims it says; the resolver is then told nothing was read, and the
+# reports state that the declaration could not be tested.
+rm -f "$SUT_CAPABILITY_FILE"
+if fhir_response_body "$SUT_METADATA_URL" > "${SUT_CAPABILITY_FILE}.tmp" 2>/dev/null \
+   && python3 -c 'import json,sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+if not isinstance(d, dict) or d.get("resourceType") != "CapabilityStatement":
+    raise SystemExit(1)' "${SUT_CAPABILITY_FILE}.tmp" 2>/dev/null; then
+  mv "${SUT_CAPABILITY_FILE}.tmp" "$SUT_CAPABILITY_FILE"
+  log "SUT CapabilityStatement captured from ${SUT_METADATA_URL}"
+else
+  rm -f "${SUT_CAPABILITY_FILE}.tmp"
+  warn "${SUT_METADATA_URL} did not answer with a CapabilityStatement, so this
+  round cannot test whether the system under test declares the Rollen it is being
+  measured against. The scenario results are unaffected."
+fi
+
+# The command line wins over the file for this one invocation, and which of the
+# two it was is recorded.
+if [[ "$ROLES_FROM_CLI" == true ]]; then
+  ROLES_SPEC="$ROLES_CLI"
+  ROLES_SOURCE="command line (--roles)"
+  log "override: ISIK_ROLES=${ROLES_SPEC:-(empty)} (${ENV_LOADED_FROM#$REPO_ROOT/} says ${ISIK_ROLES:-unset})"
+else
+  ROLES_SPEC="${ISIK_ROLES:-}"
+  if [[ -n "$ROLES_SPEC" ]]; then
+    ROLES_SOURCE="ISIK_ROLES in ${ENV_LOADED_FROM#$REPO_ROOT/}"
+  else
+    ROLES_SOURCE="unset - every Akteur the loaded ISiK packages define"
+  fi
+fi
+
+ROLE_SELECTION_FILE="${ARCHIVE_DIR}/role-selection.json"
+role_args=(--roles "$ROLES_SPEC" --suite-version "${TESTSUITE_VERSION}" --json)
+if [[ -f "$SUT_CAPABILITY_FILE" ]]; then
+  role_args+=(--declared-from "$SUT_CAPABILITY_FILE")
+fi
+python3 "${SCRIPTS_DIR}/lib/role_selection.py" "${role_args[@]}" > "$ROLE_SELECTION_FILE" \
+  || die "the role selection could not be resolved - see above.
+  Nothing was started. 'make roles' lists every Akteur and Rolle that can be
+  named; ISIK_ROLES in .env holds the durable choice and --roles overrides it for
+  one run."
+log "roles       from ${ROLES_SOURCE}"
 
 # --- preconditions specific to the Connect module ----------------------------
 # Three things the other nine modules do not need, each of which fails in a way
@@ -422,6 +545,15 @@ log "run id      $(run_id)"
 log "level       ISiK ${LEVEL#Stufe} (Maven profile ${STUFE})"
 log "tags        ${TESTS_TO_RUN}"
 log "scope       ${SCOPE_NOTE}"
+log "roles       $(python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+ak = ", ".join(a["id"] for a in d["akteure"]) or "none"
+if len(d["akteure"]) > 3:
+    ak = str(len(d["akteure"])) + " Akteure (all of them)"
+ro = ", ".join(r["id"] for r in d["rollenNamedDirectly"])
+print(ak + (" + " + ro if ro else "")
+      + "  [" + d["provenance"] + "]")' "$ROLE_SELECTION_FILE")"
 log "SUT         ${SUT_URL}"
 log "suite       ${TESTSUITE_IMAGE}:${TESTSUITE_VERSION}"
 log "corpus      $(printf '%s' "$seed_summary" | python3 -c '
@@ -846,6 +978,12 @@ M_TIMED_OUT="$TIMED_OUT" M_EXIT="$EXIT_CODE" \
 M_TAGS="$TESTS_TO_RUN" M_OFFICIAL_SCOPE="$OFFICIAL_SCOPE" \
 M_CONFORMANCE="$CONFORMANCE_SCOPE" M_PARTITION="$SCOPE_PARTITION" \
 M_CONNECT="$(connect_enabled && printf 'true' || printf 'false')" \
+M_CONNECT_MODE="$(connect_mode)" \
+M_CONNECT_ABSENT_WHY="$(connect_absent_reason)" \
+M_ROLE_SELECTION="$ROLE_SELECTION_FILE" \
+M_ROLE_SOURCE="$ROLES_SOURCE" \
+M_SUT_CAPABILITY="$([[ -f "$SUT_CAPABILITY_FILE" ]] && basename "$SUT_CAPABILITY_FILE" || true)" \
+M_SUT_METADATA_URL="$SUT_METADATA_URL" \
 M_AS_IMAGE="$([[ -n "${AS_IMAGE:-}" ]] && printf '%s:%s' "$AS_IMAGE" "${AS_VERSION:-}" || true)" \
 M_AS_DIGEST="${AS_IMAGE_DIGEST:-}" \
 M_AS_ISSUER="$([[ -n "${AS_HOSTNAME:-}" ]] && printf 'https://%s:%s/realms/%s' "$AS_HOSTNAME" "${AS_PORT_HTTPS_INTERNAL:-8443}" "${AS_REALM:-}" || true)" \
@@ -915,6 +1053,31 @@ rec = {
     # tag expression, so that a restricted archive is never presented as a
     # statement about the whole level.
     "scopePartition": env["M_PARTITION"],
+    # The Akteur(e) and Rolle(n) this archive's results are to be read against,
+    # and on whose authority. Every report generated from this round states it,
+    # because the same scenario failure is blocking for one Akteur and
+    # irrelevant to another: an Akteur that imports a Rolle with `MAY` is not
+    # required to serve it. `provenance` is the accountability record - whether
+    # the scope was selected by the operator, taken from the SUT's own
+    # CapabilityStatement, or defaulted to every Akteur - and
+    # `declaration.findings` is a conformance result in its own right, against
+    # the requirement that an implementing system publish what it implements.
+    #
+    # The whole resolver output is embedded rather than referenced, so that this
+    # file stays the self-contained provenance record it is elsewhere.
+    "roleSelection": {
+        **json.loads(pathlib.Path(env["M_ROLE_SELECTION"]).read_text(
+            encoding="utf-8")),
+        # Where the selection came from, in words, since `requested` alone
+        # cannot distinguish an empty command-line override from an unset file.
+        "source": env["M_ROLE_SOURCE"],
+        # The SUT's own CapabilityStatement as fetched BEFORE the scenarios ran,
+        # so the document the declaration test judges is the one the round was
+        # executed against. null means /metadata did not answer with one, which
+        # is itself recorded rather than passed over.
+        "declarationSource": env["M_SUT_CAPABILITY"] or None,
+        "declarationSourceUrl": env["M_SUT_METADATA_URL"],
+    },
     "sut": {
         "baseUrl": env["M_SUT_URL"],
         "baseUrlFromHost": env["M_SUT_URL_HOST"],
@@ -976,6 +1139,17 @@ rec = {
         "tokenRecord": "provenance/tiger-TOKENS.txt",
         "tokenRecordWrittenTo": "run/tiger/TOKENS.txt",
     } if env["M_CONNECT"] == "true" else None,
+    # Why the Connect module is or is not part of this round. The 32 @Connect
+    # cases are mandatory cases of Stufe 5, so their absence can never be left
+    # unexplained: `mode` is what CONNECT_ENABLE asked for (auto, true or false)
+    # and `absentReason` is null when the module is present and a sentence when
+    # it is not - an operator decision, or a host below the module's hardware
+    # floor, which `make preflight` refuses to let pass silently.
+    "connect": {
+        "mode": env["M_CONNECT_MODE"],
+        "deployed": env["M_CONNECT"] == "true",
+        "absentReason": env["M_CONNECT_ABSENT_WHY"] or None,
+    },
     "packageSource": env["M_PACKAGE_SOURCE"],
     "mode": env["M_MODE"],
     # Run-behaviour settings given on the command line rather than read from the

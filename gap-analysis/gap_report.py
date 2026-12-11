@@ -110,6 +110,11 @@ from build_index import (CATEGORIES, classify_step,                   # noqa: E4
                          classify_substep, shape_of)
 from generator_common import (die, load_json, load_json_if_readable,             # noqa: E402
                     md_escape)
+# scripts/lib is already on sys.path - build_index puts it there, ahead of this
+# directory - but it is stated here too, because this import does not otherwise
+# say where it comes from and the two directories share one module namespace.
+sys.path.insert(0, str(REPO / "scripts" / "lib"))
+import role_selection as rs  # noqa: E402  (path set above, by design)
 
 MAX_BODY = 700          # characters of a response body quoted in an entry
 MAX_SCENARIOS = 12      # affected scenarios listed before "... and N more"
@@ -2243,6 +2248,21 @@ def analyse(round_: Round) -> dict:
         g["id"] = f"GAP-{i:03d}"
         g["affectedCases"] = len(g["occurrences"])
 
+    # Which Akteur each gap bears on. After the ids, because a gap carries the
+    # same id in the consolidated document and in every per-Akteur one - the id
+    # is how a developer and a reviewer refer to the same finding - and before
+    # the reconciliation, which reports what the attribution covered.
+    features = index.get("features") or {}
+    role_graph = ((index.get("conformance") or {}).get("roleGraph")) or {}
+    for g in entries:
+        g["roles"] = attribute_roles(g, features, role_graph)
+    if entries and not role_graph:
+        warnings.append(
+            "the attribution index carries no conformance.roleGraph, so no gap "
+            "in this report could be attributed to an Akteur: it was built "
+            "before this rig read the Akteur definitions. The findings "
+            "themselves are unaffected. `make packages` rebuilds the index.")
+
     # Reconciliation: the plan requires the category counts to sum to the official
     # failure total, with test-data items visibly segregated. Computed, printed and
     # written - not asserted - so a mismatch is a finding rather than a crash.
@@ -2310,7 +2330,325 @@ def analyse(round_: Round) -> dict:
             "classification table does not know.")
 
     return {"entries": entries, "levels": per_level, "reconciliation": recon,
-            "warnings": warnings, "unjoinedSteps": unjoined}
+            "warnings": warnings, "unjoinedSteps": unjoined,
+            # Carried on the analysis rather than re-read by the renderer, so
+            # that the document and the JSON beside it are attributed against
+            # one graph.
+            "roleGraph": role_graph,
+            "roleAssumption": results.get("roleAssumption") or {}}
+
+
+# =============================================================================
+# Role attribution: which Akteur each gap blocks
+# =============================================================================
+# A gap is not blocking in the abstract. ISiK states its requirements against a
+# Rolle and confirms an Akteur - a system acting in one or more Rollen - so the
+# same failing scenario is a blocking defect for one Akteur and of no
+# consequence to another, and a work list that does not say which is which
+# cannot be prioritised.
+#
+# The attribution needs no second test run. The feature files carry the Rolle
+# they test as a Cucumber tag, `build_index.py` resolves those tags to
+# CapabilityStatement canonicals, and the Akteur definitions' `imports` give the
+# reverse index with each edge's SHALL/MAY expectation. So one complete run is
+# partitioned afterwards: 546 feature selections across the ten Akteure of
+# 5.1.3 against 188 distinct feature files.
+#
+# Three outcomes per gap, and the third must never be dropped silently:
+#
+#   blocking     some feature it was measured in carries a Rolle this Akteur
+#                imports with SHALL, or names the Akteur itself
+#   optional     only MAY-imported Rollen - a real defect, not a blocking one
+#   unattributed the features carry no role tag at all. 15 of suite 3.0.9's 203
+#                features are in this class (the seven Connect and eight Labor
+#                features), whose requirements are stated in prose rather than
+#                in a Rolle CapabilityStatement. No Akteur reaches them, which
+#                is a fact about the specification and not a reason to omit the
+#                gap from the report.
+
+def cs_id(url: str) -> str:
+    """The last segment of a CapabilityStatement canonical, for prose.
+
+    Prose and tables name the id because the canonicals are long enough to break
+    every table in this document; the canonical itself stays in the JSON, which
+    is what anything downstream should read.
+    """
+    return url.rstrip("/").rsplit("/", 1)[-1]
+
+
+def attribute_roles(entry: dict, features: dict, role_graph: dict) -> dict:
+    """Which Rollen one gap was measured against, and which Akteure it blocks.
+
+    Keyed on the canonical URL throughout. Upstream's `name` values are not
+    reliable enough to key on - 5.1.3 ships one with a doubled prefix and one
+    with an embedded space - and `imports` cites the canonical.
+    """
+    rollen: list[str] = []
+    akteure_tagged: list[str] = []
+    without_role: list[str] = []
+    for occ in entry["occurrences"]:
+        feat = features.get(occ.get("feature")) or {}
+        tagged_rollen = feat.get("rollen") or []
+        tagged_akteure = feat.get("akteure") or []
+        if not tagged_rollen and not tagged_akteure:
+            if occ.get("feature") and occ["feature"] not in without_role:
+                without_role.append(occ["feature"])
+            continue
+        for url in tagged_rollen:
+            if url not in rollen:
+                rollen.append(url)
+        for url in tagged_akteure:
+            if url not in akteure_tagged:
+                akteure_tagged.append(url)
+
+    # SHALL wins over MAY. An Akteur that imports two of the Rollen this gap was
+    # measured in, one of them mandatorily, is blocked by it.
+    expectation: dict[str, str] = {}
+    for url in rollen:
+        for edge in ((role_graph.get("rollen") or {}).get(url) or {}
+                     ).get("importedBy") or []:
+            akteur = edge["akteur"]
+            if expectation.get(akteur) != "SHALL":
+                expectation[akteur] = edge.get("expectation") or "SHALL"
+    # A feature tagged with the Akteur itself bypasses the Rolle layer entirely:
+    # upstream attributed the requirement to that system directly, so there is no
+    # import edge to carry an expectation and nothing to weaken it.
+    for url in akteure_tagged:
+        expectation[url] = "SHALL"
+
+    return {
+        "rollen": sorted(rollen),
+        "akteureTagged": sorted(akteure_tagged),
+        "blocks": sorted(a for a, e in expectation.items() if e == "SHALL"),
+        "optionalFor": sorted(a for a, e in expectation.items() if e != "SHALL"),
+        "featuresWithoutRole": sorted(without_role),
+        # True when one gap spans both: part of it is attributable and part of it
+        # is not, so a per-Akteur report shows it and still understates it.
+        "partiallyAttributed": bool((rollen or akteure_tagged) and without_role),
+    }
+
+
+# Both are German nouns and are capitalised in running English text throughout
+# this project's documents, as they are in the specification. `kind` carries the
+# lower-case key because it is a JSON value.
+KIND_NOUN = {"akteur": "Akteur", "rolle": "Rolle"}
+
+
+@dataclass(frozen=True)
+class RoleScope:
+    """One Akteur, or one directly named Rolle, a gap analysis is written for.
+
+    `rollen` maps canonical -> SHALL/MAY as the round's own selection resolved
+    it, so a scoped report weighs each Rolle exactly as the Akteur's published
+    `imports` does. Built from the resolved selection rather than from the graph
+    a second time: the selection is what the round recorded, and a report that
+    re-derived it could describe a scope the round did not measure.
+    """
+    id: str
+    canonical: str
+    kind: str                     # "akteur" or "rolle"
+    rollen: dict[str, str]        # canonical -> "SHALL" | "MAY"
+    selection: dict               # the round's resolution, for the prose
+
+    @property
+    def slug(self) -> str:
+        """The scope's name as a filename segment."""
+        return re.sub(r"[^A-Za-z0-9._-]+", "-", self.id).strip("-")
+
+    @property
+    def shall(self) -> set[str]:
+        return {u for u, e in self.rollen.items() if e == "SHALL"}
+
+    @property
+    def may(self) -> set[str]:
+        return {u for u, e in self.rollen.items() if e != "SHALL"}
+
+    def verdict(self, entry: dict) -> str:
+        """How one gap bears on this scope: blocking, optional or outside."""
+        roles = entry.get("roles") or {}
+        tagged = set(roles.get("rollen") or [])
+        if self.kind == "akteur" and self.canonical in (roles.get("blocks") or []):
+            return "blocking"
+        if tagged & self.shall:
+            return "blocking"
+        if self.kind == "akteur" and self.canonical in (
+                roles.get("optionalFor") or []):
+            return "optional"
+        if tagged & self.may:
+            return "optional"
+        if not tagged and not (roles.get("akteureTagged") or []):
+            return "unattributed"
+        return "outside"
+
+
+def role_scopes(assumption: dict) -> list[RoleScope]:
+    """One scope per Akteur the round was read against, or per named Rolle.
+
+    Akteure first and Rollen only when no Akteur was selected: a report per
+    Akteur AND per each of its Rollen would publish the same gap in up to ten
+    documents under ten headings, which is not a partition of anything.
+    """
+    sel = (assumption or {}).get("selection") or {}
+    expectation = {u: (v or {}).get("expectation") or "SHALL"
+                   for u, v in (sel.get("rollen") or {}).items()}
+    scopes: list[RoleScope] = []
+    for akteur in sel.get("akteure") or []:
+        # The Akteur's OWN import edges, not the selection's union: with two
+        # Akteure selected, the union would hold Rollen this one does not import
+        # and would charge it with gaps it is not required to close.
+        own = {edge["canonical"]: edge.get("expectation") or "SHALL"
+               for edge in akteur.get("rollen") or []}
+        scopes.append(RoleScope(id=akteur["id"], canonical=akteur["canonical"],
+                                kind="akteur", rollen=own, selection=sel))
+    if not scopes:
+        for rolle in sel.get("rollenNamedDirectly") or []:
+            scopes.append(RoleScope(
+                id=rolle["id"], canonical=rolle["canonical"], kind="rolle",
+                rollen={rolle["canonical"]:
+                        expectation.get(rolle["canonical"], "SHALL")},
+                selection=sel))
+    return scopes
+
+
+def reported_scopes(assumption: dict) -> list[RoleScope]:
+    """The scopes a gap analysis of its own is written for.
+
+    A single scope gets no separate document: with one Akteur selected the
+    consolidated report is already written against it - §1.1 states the
+    selection - and a second document would be the same report minus the gaps
+    that bear on no Akteur, which is a loss rather than a view. Two or more, and
+    each needs its own weighting of the same defects.
+
+    The decision is taken here, once, because both the renderer and `main()`
+    depend on it: a document that cited a sibling nobody wrote would send a
+    reader looking for a file that does not exist.
+    """
+    scopes = role_scopes(assumption)
+    return scopes if len(scopes) > 1 else []
+
+
+def scope_view(analysis: dict, scope: RoleScope) -> dict:
+    """`analysis`, restricted to the gaps that bear on one scope.
+
+    The entries are the same objects, not copies: a per-Akteur report is the
+    same measurement read against one Akteur's requirements, and an entry whose
+    text differed between two of these documents would be a defect.
+
+    The round-level reconciliation is carried through under `round`, and the
+    scoped counts are computed beside it. A scoped document must not print the
+    round's failing-case total as though it were the Akteur's, and must not
+    withhold it either - it is how a reader sees what share of the round this
+    Akteur accounts for.
+    """
+    verdicts = {e["id"]: scope.verdict(e) for e in analysis["entries"]}
+    kept = [e for e in analysis["entries"]
+            if verdicts[e["id"]] in ("blocking", "optional")]
+    unattributed = [e for e in analysis["entries"]
+                    if verdicts[e["id"]] == "unattributed"]
+    outside = [e for e in analysis["entries"] if verdicts[e["id"]] == "outside"]
+
+    def cases(entries: list[dict]) -> int:
+        return sum(e["affectedCases"] for e in entries)
+
+    def sut(entries: list[dict]) -> list[dict]:
+        return [e for e in entries if e["category"] not in NOT_SUT_CATEGORIES]
+
+    blocking = [e for e in kept if verdicts[e["id"]] == "blocking"]
+    optional = [e for e in kept if verdicts[e["id"]] == "optional"]
+    scoped_recon = {
+        "scope": scope.id,
+        "scopeCanonical": scope.canonical,
+        "scopeKind": scope.kind,
+        "rollenInScope": len(scope.rollen),
+        "shallRollen": len(scope.shall),
+        "mayRollen": len(scope.may),
+        "blockingEntries": len(blocking),
+        "blockingSutEntries": len(sut(blocking)),
+        "blockingCases": cases(blocking),
+        # Cases and defects are different units, and the SUT's share of each has
+        # to be stated in its own unit: a headline that took the case count from
+        # all blocking defects and the defect count from the SUT's alone would
+        # read as though the first collapsed into the second.
+        "blockingSutCases": cases(sut(blocking)),
+        "optionalEntries": len(optional),
+        "optionalCases": cases(optional),
+        "unattributedEntries": len(unattributed),
+        "unattributedCases": cases(unattributed),
+        "outsideEntries": len(outside),
+        "outsideCases": cases(outside),
+        "round": analysis["reconciliation"],
+    }
+    return {**analysis,
+            "entries": kept,
+            "entryVerdicts": verdicts,
+            "unattributedEntries": unattributed,
+            "outsideEntries": outside,
+            "scopeReconciliation": scoped_recon}
+
+
+def role_attribution_summary(analysis: dict, assumption: dict,
+                             role_graph: dict) -> dict:
+    """What the attribution covered, for the consolidated document and the JSON.
+
+    Published so that the per-Akteur counts can be reconciled against the
+    round's: they do not sum to it, and the reason has to be stated rather than
+    left for a reader to discover. A gap measured in features of two Rollen that
+    four Akteure import appears in four per-Akteur reports, and a gap whose
+    features carry no role tag appears in none.
+    """
+    entries = analysis["entries"]
+    per_akteur: dict[str, dict] = {}
+    for akteur in sorted((role_graph.get("akteure") or {})):
+        blocking = [e for e in entries
+                    if akteur in ((e.get("roles") or {}).get("blocks") or [])]
+        optional = [e for e in entries
+                    if akteur in ((e.get("roles") or {}).get("optionalFor") or [])]
+        per_akteur[akteur] = {
+            "id": cs_id(akteur),
+            "blockingEntries": len(blocking),
+            "blockingCases": sum(e["affectedCases"] for e in blocking),
+            "blockingSutEntries": len([e for e in blocking
+                                       if e["category"] not in NOT_SUT_CATEGORIES]),
+            "optionalEntries": len(optional),
+            "optionalCases": sum(e["affectedCases"] for e in optional),
+        }
+    unattributed = [e for e in entries
+                    if not ((e.get("roles") or {}).get("rollen") or [])
+                    and not ((e.get("roles") or {}).get("akteureTagged") or [])]
+    scopes = reported_scopes(assumption)
+    features_without_role = sorted(
+        {rel for e in entries
+         for rel in ((e.get("roles") or {}).get("featuresWithoutRole") or [])})
+    return {
+        "source": "analysis/results.json, key roleAssumption; "
+                  "gap-analysis/index.json, keys features[].rollen and "
+                  "conformance.roleGraph",
+        "akteureInGraph": len(role_graph.get("akteure") or {}),
+        # Imported only, and the rest counted under its own key: `rollen` holds
+        # every non-Akteur CapabilityStatement of the loaded packages, and a
+        # Rolle is one an Akteur imports. Counting the map whole would put 30
+        # in this field for a 2.7.0 round whose own documents say 23 Rollen,
+        # and a machine-readable record that contradicts the document it was
+        # generated beside is worse than either number alone.
+        "rollenInGraph": len([r for r in (role_graph.get("rollen") or {}).values()
+                              if r.get("importedBy")]),
+        "rollenUnreferencedInGraph": len(
+            [r for r in (role_graph.get("rollen") or {}).values()
+             if not r.get("importedBy")]),
+        "entriesTotal": len(entries),
+        "entriesAttributed": len(entries) - len(unattributed),
+        "entriesWithoutRole": len(unattributed),
+        "casesWithoutRole": sum(e["affectedCases"] for e in unattributed),
+        "featuresWithoutRole": features_without_role,
+        "entriesPartiallyAttributed": len(
+            [e for e in entries
+             if (e.get("roles") or {}).get("partiallyAttributed")]),
+        "perAkteur": per_akteur,
+        "scopesReported": [s.id for s in scopes],
+        # Named here rather than in the renderer so the document and the JSON
+        # cite the same filenames, and a reader of either can find the others.
+        "scopeDocuments": {s.id: f"GAP-ANALYSIS-{s.slug}.md" for s in scopes},
+    }
 
 
 # =============================================================================
@@ -2361,12 +2699,20 @@ LOADER_OWNERS = {
 }
 
 
-def render_markdown(round_: Round, analysis: dict) -> str:
+def render_markdown(round_: Round, analysis: dict,
+                    scope: RoleScope | None = None) -> str:
     """The Markdown document, from the round it is about and what it found.
 
     The round carries the inputs the prose quotes - the results analysis, the
     attribution index and the timestamp the pair of outputs share - so that the
     document and the JSON beside it can only ever describe the same round.
+
+    `scope` names the one Akteur or Rolle this document is written for, and
+    `analysis` is then the scope_view() of the round's analysis. None produces
+    the consolidated document: every gap of the round, each annotated with the
+    Akteure it blocks. The two are generated by the same code on purpose - a
+    per-Akteur report whose entry text could differ from the consolidated one's
+    would make the pair unusable as a work list.
     """
     results, index = round_.results, round_.index
     generated_at = round_.generated_at
@@ -2385,8 +2731,22 @@ def render_markdown(round_: Round, analysis: dict) -> str:
     w = out.append
 
     # --- header --------------------------------------------------------------
-    w(f"# ISiK conformance gap analysis — {results.get('runId')}")
-    w("")
+    if scope:
+        w(f"# ISiK conformance gap analysis — {scope.id} — "
+          f"{results.get('runId')}")
+        w("")
+        w(f"**Scoped document.** Every gap below is one that bears on "
+          f"`{scope.id}`"
+          + (" — the Akteur a *bestätigungsrelevantes System* would be confirmed "
+             "as" if scope.kind == "akteur"
+             else " — the Rolle this measurement was read against") + ". The "
+          "round's complete, unscoped work list is `GAP-ANALYSIS.md` beside this "
+          "file; it holds every gap the round found, including those that bear on "
+          "no Akteur at all.")
+        w("")
+    else:
+        w(f"# ISiK conformance gap analysis — {results.get('runId')}")
+        w("")
     w("Audience: InterSystems IRIS for Health developers. This is a work list, not "
       "a conformance statement.")
     w("")
@@ -2427,11 +2787,52 @@ def render_markdown(round_: Round, analysis: dict) -> str:
     # --- headline ------------------------------------------------------------
     w("## 1 Summary")
     w("")
+    if scope:
+        sr = analysis["scopeReconciliation"]
+        if not entries:
+            w(f"**No gap of this round bears on `{scope.id}`.** The round found "
+              f"{sr['round']['entries']} distinct defect(s); none of them was "
+              f"measured in a feature attributed to a Rolle this "
+              f"{'Akteur imports' if scope.kind == 'akteur' else 'Rolle covers'}. "
+              "That is a statement about attribution and not a clean bill of "
+              "health: read §1.1 and the coverage table below before concluding "
+              "anything from it.")
+            w("")
+        else:
+            w(f"**{sr['blockingSutCases']} SUT-attributable failing test case(s) "
+              f"block `{scope.id}`, collapsing to {sr['blockingSutEntries']} "
+              f"distinct defect(s).** "
+              + (f"{sr['blockingCases'] - sr['blockingSutCases']} further "
+                 f"blocking case(s) are not the SUT's and are segregated in §5. "
+                 if sr["blockingCases"] != sr["blockingSutCases"] else "")
+              + (f"A further {sr['optionalEntries']} defect(s) bear on Rollen "
+                 f"the selection records as `MAY`-imported for this "
+                 f"{KIND_NOUN[scope.kind]}, which it is therefore not required "
+                 f"to serve; they are reported and are not counted as blocking. "
+                 if sr["optionalEntries"] else "")
+              + f"The round as a whole found {sr['round']['entries']} distinct "
+                f"defect(s) over {sr['round']['failureRecordsAnalysed']} failing "
+                f"case(s); the remainder bear on other Akteure or on no Akteur, "
+                "and are in `GAP-ANALYSIS.md`.")
+            w("")
     if not entries:
-        w("**No failures.** Every executed test case passed, so there is no gap to "
-          "report. Check the coverage table below before concluding that ISiK "
-          "conformance is demonstrated: a run that executed few cases can pass "
-          "without proving much.")
+        if not scope:
+            w("**No failures.** Every executed test case passed, so there is no gap "
+              "to report. Check the coverage table below before concluding that "
+              "ISiK conformance is demonstrated: a run that executed few cases can "
+              "pass without proving much.")
+            w("")
+    elif scope:
+        w("| Category | Distinct defects | Failing cases | Bears on this "
+          f"{KIND_NOUN[scope.kind]} | IRIS locus |")
+        w("|---|---:|---:|---|---|")
+        for cat in sorted({e["category"] for e in entries}):
+            cat_entries = [e for e in entries if e["category"] == cat]
+            cases = sum(e["affectedCases"] for e in cat_entries)
+            meta = CATEGORIES.get(cat) or {}
+            how = sorted({analysis["entryVerdicts"][e["id"]] for e in cat_entries})
+            w(f"| **{cat}** | {len(cat_entries)} | {cases} | "
+              f"{', '.join(how)} | {md_escape(meta.get('irisLocus', ''))} |")
         w("")
     else:
         w(f"**{recon['irisGapCases']} failing test case(s) attributable to the SUT, "
@@ -2461,6 +2862,11 @@ def render_markdown(round_: Round, analysis: dict) -> str:
               f"{md_escape(meta.get('signal', ''))} | "
               f"{md_escape(meta.get('irisLocus', ''))} |")
         w("")
+    # The role statement closes §1 rather than opening it: the headline
+    # above is what a reader came for, and §1.1 is what makes it mean
+    # something. Identical placement in both documents.
+    render_scope_section(w, analysis, scope)
+
 
     # --- coverage ------------------------------------------------------------
     w("## 2 Coverage of this run")
@@ -2469,6 +2875,13 @@ def render_markdown(round_: Round, analysis: dict) -> str:
       "what was actually executed, so an incomplete run cannot be mistaken for a "
       "clean one.")
     w("")
+    if scope:
+        w("**This section describes the whole round, not the scope of this "
+          "document.** One run was executed and read against every Akteur, so "
+          "what was executed is a property of the round; only the attribution of "
+          "its defects is scoped. The counts restricted to "
+          f"`{scope.id}` are in §1.1 and §6.")
+        w("")
     w("| Level | Cases executed | Expected in scope | Passed | Failed | "
       "Features not executed |")
     w("|---|---:|---:|---:|---:|---:|")
@@ -2527,11 +2940,18 @@ def render_markdown(round_: Round, analysis: dict) -> str:
     # --- entries -------------------------------------------------------------
     w("## 4 Gaps")
     w("")
+    if scope:
+        w(f"Each entry states its own bearing on `{scope.id}`. Entries of this "
+          "round that bear on no Akteur, or on other Akteure only, are not here; "
+          "§1.1 counts them and `GAP-ANALYSIS.md` holds them under the same ids.")
+        w("")
     if not iris_entries:
-        w("No SUT-attributable failures in this run.")
+        w(f"None of this round's SUT-attributable defects bears on `{scope.id}`."
+          if scope else "No SUT-attributable failures in this run.")
         w("")
     for e in iris_entries:
-        render_entry(w, e)
+        render_entry(w, e, scope)
+    render_declaration_findings(w, analysis, scope)
 
     # --- not-the-product appendix --------------------------------------------
     w("## 5 Appendix — failures not attributable to the SUT")
@@ -2554,7 +2974,7 @@ def render_markdown(round_: Round, analysis: dict) -> str:
           "project's work, not the product's.")
         w("")
         for e in data_entries:
-            render_entry(w, e)
+            render_entry(w, e, scope)
     w("### 5.2 Cases the test suite cannot pass")
     w("")
     if not conflict_entries:
@@ -2578,7 +2998,7 @@ def render_markdown(round_: Round, analysis: dict) -> str:
           "evaluate may still show behaviour worth reporting.")
         w("")
         for e in conflict_entries:
-            render_entry(w, e)
+            render_entry(w, e, scope)
     w("### 5.3 Preconditions this deployment did not meet")
     w("")
     if not prereq_entries:
@@ -2595,7 +3015,7 @@ def render_markdown(round_: Round, analysis: dict) -> str:
           "`index.json`'s `prerequisiteRules`.")
         w("")
         for e in prereq_entries:
-            render_entry(w, e)
+            render_entry(w, e, scope)
 
     # --- reconciliation ------------------------------------------------------
     w("## 6 Reconciliation")
@@ -2604,8 +3024,41 @@ def render_markdown(round_: Round, analysis: dict) -> str:
       "categorised finding here. If these numbers disagree, this report is "
       "incomplete and must not be used as a work list.")
     w("")
-    w("| | |")
-    w("|---|---:|")
+    if scope:
+        sr = analysis["scopeReconciliation"]
+        # Both sets of numbers, never one in place of the other: the round's
+        # balance is what proves the analysis complete, and it cannot be
+        # demonstrated from a subset. The scoped counts are stated first because
+        # they are what this document is about, and labelled so that neither can
+        # be read as the other.
+        w(f"This document reports a subset, so it cannot balance on its own. The "
+          f"round's own reconciliation follows the scoped counts and is the one "
+          f"that proves the analysis complete; the subset is "
+          f"`{scope.id}`'s share of it.")
+        w("")
+        w(f"| Restricted to `{scope.id}` | |")
+        w("|---|---:|")
+        w(f"| Rolle(n) this {KIND_NOUN[scope.kind]} is composed of | "
+          f"{sr['rollenInScope']} |")
+        w(f"| — imported with `SHALL` | {sr['shallRollen']} |")
+        w(f"| — imported with `MAY` | {sr['mayRollen']} |")
+        w(f"| Blocking defects | {sr['blockingEntries']} |")
+        w(f"| — of them the SUT's | {sr['blockingSutEntries']} |")
+        w(f"| Failing cases behind the blocking defects | "
+          f"{sr['blockingCases']} |")
+        w(f"| — of them the SUT's | {sr['blockingSutCases']} |")
+        w(f"| Defects on `MAY`-imported Rollen | {sr['optionalEntries']} |")
+        w(f"| Failing cases behind those | {sr['optionalCases']} |")
+        w(f"| Defects of the round bearing on no Akteur (not in this document) | "
+          f"{sr['unattributedEntries']} |")
+        w(f"| Defects of the round bearing on other Akteure only (not in this "
+          f"document) | {sr['outsideEntries']} |")
+        w("")
+        w("| This round, all Akteure | |")
+        w("|---|---:|")
+    else:
+        w("| | |")
+        w("|---|---:|")
     w(f"| Failing cases in the official report | {recon['officialFailedCases']} |")
     w(f"| Failure records analysed | {recon['failureRecordsAnalysed']} |")
     w(f"| Categorised findings | {recon['categorised']} |")
@@ -2627,11 +3080,15 @@ def render_markdown(round_: Round, analysis: dict) -> str:
     drift = index.get("shapeDrift") or []
     unk = index.get("unclassifiedShapes") or []
     if drift or unk:
+        cens = index.get("stepKindCensus") or {}
+        against = (f"recorded for test suite {cens['suiteVersion']}"
+                   if cens.get("recorded") and cens.get("suiteVersion")
+                   else "this index was written against")
         w("### 6.2 Attribution index health")
         w("")
-        w("The index was written against a specific test suite version. These "
-          "differences mean the classification table and the feature corpus have "
-          "diverged, so some categories may be wrong or empty.")
+        w(f"The step classification is compared against the census {against}. "
+          "These differences mean the classification table and the feature "
+          "corpus have diverged, so some categories may be wrong or empty.")
         w("")
         for d in drift:
             w(f"- step kind `{d['kind']}`: expected {d['expected']} occurrences, "
@@ -2668,6 +3125,22 @@ def render_markdown(round_: Round, analysis: dict) -> str:
       "own statement of what each scenario requires |")
     w("| Seed records | `provenance/seed/*.json` | pre-run proof of test data "
       "state, used to segregate §5 |")
+    decl_src = (analysis.get("roleAssumption") or {}).get("declarationSource")
+    if decl_src:
+        w(f"| The SUT's own CapabilityStatement | `{decl_src}` | read from "
+          "`/metadata` before the run; the evidence for §4.1 |")
+    docs = ((analysis.get("roleAttribution") or {}).get("scopeDocuments")) or {}
+    if docs:
+        if scope:
+            w("| Consolidated gap analysis | `GAP-ANALYSIS.md`, "
+              "`gap-analysis.json` | every defect of this round, whichever "
+              "Akteur it bears on, under the same `GAP-nnn` ids |")
+        siblings = [f"`{name}`" for sid, name in sorted(docs.items())
+                    if not scope or sid != scope.id]
+        if siblings:
+            w("| Per-Akteur gap analyses | " + ", ".join(siblings)
+              + " | the same defects, each read against one Akteur's own "
+                "`imports` |")
     if (results.get("packagePlanDeviations") or {}).get("source"):
         w("| Package plan | "
           f"`{results['packagePlanDeviations']['source']}` | which packages each "
@@ -2685,6 +3158,307 @@ def render_markdown(round_: Round, analysis: dict) -> str:
     # this report's audience is the one team that can act on it.
     render_loader_appendix(w, results)
     return "\n".join(out) + "\n"
+
+
+def declaration_gaps(analysis: dict) -> list[dict]:
+    """The SUT's role-declaration findings, as work-list items.
+
+    Separate from `entries` and deliberately so: these are not failures of the
+    official report, they are measured from the SUT's own `/metadata`, and
+    folding them into the gap count would break the reconciliation in §6 that
+    proves this report accounts for every failing case. They are still gaps -
+    each one is a `SHALL` of the Akteur definition the round was read against -
+    so they are published with ids, a requirement and an observation, and are
+    counted on their own.
+    """
+    decl = (((analysis.get("roleAssumption") or {}).get("selection") or {})
+            .get("declaration")) or {}
+    out = []
+    for n, (code, requirement, observed) in enumerate(
+            rs.declaration_findings_rows(decl), start=1):
+        out.append({"id": f"DECL-{n:03d}", "code": code,
+                    "requirement": requirement, "observed": observed,
+                    "category": "CAPABILITY_STATEMENT_GAP",
+                    "source": "the SUT's own CapabilityStatement, as read from "
+                              "its /metadata endpoint before the run"})
+    return out
+
+
+def render_declaration_findings(w, analysis: dict,
+                                scope: RoleScope | None) -> None:
+    """§4.1 - whether the SUT declares the Rollen it was measured against.
+
+    In every document, scoped or not, and with the same findings in each: the
+    declaration is one statement the SUT publishes about itself, not a
+    per-Akteur property, so a scoped report that omitted it would let a reader
+    conclude the declaration was sound for that Akteur. What the scoped report
+    adds is which of the undeclared Rollen are its own.
+    """
+    assumption = analysis.get("roleAssumption") or {}
+    sel = assumption.get("selection") or {}
+    decl = sel.get("declaration") or {}
+    if not sel:
+        return
+    w("### 4.1 The role declaration of the system under test")
+    w("")
+    if not decl.get("checked"):
+        w("**Not tested.** "
+          + md_escape(decl.get("note") or "the SUT's CapabilityStatement was "
+                                          "not read during this round")
+          + ". Whether the SUT declares the Rollen it was measured against is "
+            "therefore unknown, and this report states nothing about it. It is "
+            "not a pass.")
+        w("")
+        return
+
+    src = assumption.get("declarationSource")
+    w("Every ISiK Akteur definition requires of an implementing system that its "
+      "own `CapabilityStatement` be a `kind = instance` statement, name its "
+      "software and version, and list in `instantiates` the canonical of every "
+      "Rolle it implements. The official test suite does not check this — it "
+      "asks the server for the capabilities it was told the server has, never "
+      "whether the server says it has them — so the check below is this "
+      "project's, made against the SUT's own `/metadata` response"
+      + (f", captured in `{src}`." if src else "."))
+    w("")
+    w("| | |")
+    w("|---|---|")
+    w(f"| `kind` | `{decl.get('kind') or 'absent'}` |")
+    name = decl.get("software")
+    version = decl.get("softwareVersion")
+    w(f"| `software.name` | {f'`{name}`' if name else 'absent'} |")
+    w(f"| `software.version` | {f'`{version}`' if version else 'absent'} |")
+    w(f"| Rolle(n) declared in `instantiates` | "
+      f"{len(decl.get('instantiates') or [])} |")
+    w(f"| Mandatory Rolle(n) of this round absent from it | "
+      f"{len(decl.get('missingRollen') or [])} |")
+    w("")
+
+    rows = rs.declaration_findings_rows(decl)
+    if not rows:
+        w("No finding. The declaration satisfies every requirement listed "
+          "above for the Rolle(n) this round measured as mandatory.")
+        w("")
+    else:
+        w("| Id | Requirement not met | Observed |")
+        w("|---|---|---|")
+        for n, (code, requirement, observed) in enumerate(rows, start=1):
+            w(f"| `DECL-{n:03d}` | {md_escape(requirement)} (`{code}`) | "
+              f"{observed} |")
+        w("")
+        w("**These findings are not in the gap count and not in §6.** They are "
+          "not failures of the official report — no scenario of the suite "
+          "asserts them — so counting them among the categorised findings would "
+          "break the reconciliation that proves every failing case is accounted "
+          "for. They are published under their own `DECL-nnn` ids and in "
+          "`gap-analysis.json` under `roleDeclarationFindings`. Each is a "
+          "`SHALL` of the Akteur definition this round was read against. "
+          "Whether the SUT can satisfy it by configuration or needs a product "
+          "change is not established by this round and is not asserted here.")
+        w("")
+    missing = decl.get("missingRollen") or []
+    if missing and scope:
+        mine = [u for u in missing if u in scope.rollen]
+        if mine:
+            w(f"Of the Rolle(n) absent from `instantiates`, {len(mine)} "
+              f"belong(s) to `{scope.id}`: "
+              + ", ".join(f"`{cs_id(u)}`" for u in mine) + ".")
+        else:
+            w(f"None of the Rolle(n) absent from `instantiates` belongs to "
+              f"`{scope.id}`.")
+        w("")
+    beyond = decl.get("undeclaredBeyondSelection") or []
+    if beyond:
+        w(f"The SUT additionally declares {len(beyond)} Rolle(n) this round did "
+          "not measure: " + ", ".join(f"`{cs_id(u)}`" for u in beyond)
+          + ". That is not a finding — a system may implement more than a round "
+            "measures — and this report states nothing about those claims "
+            "either way. Confirming them requires a round that selects them.")
+        w("")
+
+
+def render_scope_section(w, analysis: dict, scope: RoleScope | None) -> None:
+    """§1.1 - which Akteur the gaps in this document bear on, and on what authority.
+
+    Written into both documents, because both need it for opposite reasons: the
+    scoped one has to say what it left out, and the consolidated one has to say
+    which of its gaps belongs to whom. The assumption itself is stated in the
+    words scripts/lib/role_selection.py holds, which is also what
+    analysis/results.md prints - two documents of one round must not describe
+    its scope differently.
+    """
+    assumption = analysis.get("roleAssumption") or {}
+    sel = assumption.get("selection")
+    attribution = analysis.get("roleAttribution") or {}
+    entries = analysis["entries"]
+
+    if not sel:
+        w("### 1.1 No Akteur was recorded for this round")
+        w("")
+        w("This round's archives carry no role selection, so no gap below is "
+          "attributed to an Akteur: every one of them is reported, and none of "
+          "them is weighted. "
+          + md_escape(assumption.get("disagreement") or "")
+          + " The findings themselves are unaffected - they are a join over the "
+            "official report and the attribution index, neither of which depends "
+            "on the selection.")
+        w("")
+        return
+
+    heading = (f"### 1.1 `{scope.id}` — the {KIND_NOUN[scope.kind]} these gaps bear on"
+               if scope else "### 1.1 Which Akteur each gap bears on")
+    w(heading)
+    w("")
+    if scope:
+        reported = attribution.get("scopesReported") or [scope.id]
+        w(f"This is one of {len(reported)} scoped reports of this round. Its "
+          f"scope is `{scope.id}`. The round's role assumption follows; it is "
+          "what the measurement was made under and is stated identically in "
+          "every document of this round:")
+        w("")
+    for line in rs.assumption_prose(sel, "en"):
+        w(line)
+        w("")
+    w("| | |")
+    w("|---|---|")
+    for label, value in rs.assumption_rows(sel, "en"):
+        w(f"| {label} | {value} |")
+    w("")
+
+    if scope:
+        sr = analysis["scopeReconciliation"]
+        w(f"This document covers the {sr['rollenInScope']} Rolle(n) "
+          f"`{scope.id}` is composed of, "
+          f"{sr['shallRollen']} of them mandatory. Each row states how many of "
+          "the round's distinct defects were measured in a feature attributed to "
+          "that Rolle. A defect measured in features of two Rollen is in both "
+          "rows, so these columns do not sum to the totals below them.")
+        w("")
+        w("| Rolle | Imported as | Distinct defects | Failing cases |")
+        w("|---|---|---:|---:|")
+        for url, expectation in sorted(scope.rollen.items()):
+            hit = [e for e in entries
+                   if url in ((e.get("roles") or {}).get("rollen") or [])]
+            w(f"| `{cs_id(url)}` | `{expectation}` | "
+              f"{len(hit)} | {sum(e['affectedCases'] for e in hit)} |")
+        w("")
+        w("| | |")
+        w("|---|---:|")
+        w(f"| Defects blocking this {KIND_NOUN[scope.kind]} | "
+          f"{sr['blockingEntries']} |")
+        w(f"| — of them the SUT's | {sr['blockingSutEntries']} |")
+        w(f"| Failing cases behind them | {sr['blockingCases']} |")
+        w(f"| — of them the SUT's | {sr['blockingSutCases']} |")
+        w(f"| Defects on `MAY`-imported Rollen (not blocking) | "
+          f"{sr['optionalEntries']} |")
+        w(f"| Defects of this round that bear on no Akteur at all | "
+          f"{sr['unattributedEntries']} |")
+        w(f"| Defects of this round that bear on other Akteure only | "
+          f"{sr['outsideEntries']} |")
+        w(f"| Distinct defects in this round, all Akteure | "
+          f"{sr['round']['entries']} |")
+        w("")
+        if sr["unattributedEntries"]:
+            # How many features carry no tag is a property of the PINNED suite
+            # and differs by release - 15 of 203 in suite 3.0.9, 188 of 220 in
+            # 2.7.0, whose Stufe 3 corpus carries no role tag at all. So it is
+            # read from this round's own resolution rather than described, which
+            # an earlier wording did: it named the two modules that account for
+            # the untagged features of 3.0.9, and under any other pinned suite
+            # that sentence was simply false.
+            reach = sel.get("reach") or {}
+            measured = ""
+            if reach.get("indexedFeatures"):
+                measured = (f" {reach.get('withoutRole')} of the pinned suite's "
+                            f"{reach['indexedFeatures']} feature files carry "
+                            "none.")
+            w(f"> **{sr['unattributedEntries']} defect(s) of this round are not in "
+              f"this document and bear on no Akteur.** The feature files they were "
+              f"measured in carry no role tag, so no Akteur's `imports` reaches "
+              f"them.{measured} The test suite tags a feature with a Rolle only where "
+              "ISiK states that requirement against one; where it does not, the "
+              "requirement is stated in the specification prose or in a support "
+              "module rather than in a Rolle `CapabilityStatement`. They are real "
+              "defects and are in `GAP-ANALYSIS.md`, under the same `GAP-nnn` ids "
+              "this document uses. Omitting them here is an attribution statement, "
+              "not a judgement.")
+            w("")
+        partial = [e for e in entries
+                   if (e.get("roles") or {}).get("partiallyAttributed")]
+        if partial:
+            w(f"> {len(partial)} defect(s) below were measured in both attributed "
+              "and unattributed features, so the case counts in this document "
+              "understate them. Each entry names the features it covers.")
+            w("")
+        return
+
+    # Consolidated: every gap, each said to belong to whoever it belongs to.
+    per = attribution.get("perAkteur") or {}
+    if per:
+        w("Every gap of this round is below, whichever Akteur it bears on. This "
+          "table says which; each entry in §4 and §5 repeats it for itself. The "
+          "rows are every Akteur the loaded ISiK packages define, not only the "
+          "ones this round was read against: a defect bears on an Akteur "
+          "whether or not confirmation is being sought for it, and the "
+          "difference between the two is what the *Selected* column states.")
+        w("")
+        w("| Akteur | Selected | Blocking defects | — of them the SUT's | "
+          "Failing cases | Defects on `MAY`-imported Rollen | Scoped report |")
+        w("|---|---|---:|---:|---:|---:|---|")
+        docs = attribution.get("scopeDocuments") or {}
+        selected = {a["canonical"] for a in sel.get("akteure") or []}
+        for url, row in sorted(per.items(), key=lambda kv: -kv[1]["blockingEntries"]):
+            doc = f"`{docs[row['id']]}`" if row["id"] in docs else "—"
+            w(f"| `{row['id']}` | {'yes' if url in selected else 'no'} | "
+              f"{row['blockingEntries']} | "
+              f"{row['blockingSutEntries']} | {row['blockingCases']} | "
+              f"{row['optionalEntries']} | {doc} |")
+        w("")
+        w("**These columns do not sum to the round's total, and must not be added "
+          "up.** A defect measured in features of two Rollen blocks every Akteur "
+          "that imports either of them, so it is counted in each of their rows; "
+          f"and {attribution.get('entriesWithoutRole', 0)} defect(s) appear in no "
+          "row at all, because the features they were measured in carry no role "
+          "tag. The round's own totals are in §6.")
+        w("")
+    if attribution.get("entriesWithoutRole"):
+        w(f"#### Defects that bear on no Akteur ({attribution['entriesWithoutRole']})")
+        w("")
+        w(f"{attribution['entriesWithoutRole']} defect(s) over "
+          f"{attribution.get('casesWithoutRole', 0)} failing case(s) were measured "
+          "only in feature files that carry no role tag. No Akteur's `imports` "
+          "reaches them, so no per-Akteur report can hold them and no Akteur is "
+          "shown as blocked by them. They are in §4 and §5 below like any other, "
+          "marked as bearing on no Akteur.")
+        w("")
+        # Which features carry no tag is a property of the pinned suite, not of
+        # ISiK: 15 of 203 in suite 3.0.9 (the Connect and Labor modules), 188 of
+        # 220 in 2.7.0, whose entire Stufe 3 corpus is untagged. An earlier
+        # wording named the 3.0.9 modules unconditionally and was therefore
+        # false under every other pin. The round's own figure is stated instead,
+        # and the features themselves are listed below either way.
+        reach = (analysis.get("roleAssumption") or {}).get("selection") or {}
+        reach = reach.get("reach") or {}
+        if reach.get("indexedFeatures"):
+            w(f"{reach.get('withoutRole')} of the pinned suite's "
+              f"{reach['indexedFeatures']} feature files carry no role tag. "
+              "Upstream tags a feature with a Rolle only where ISiK states that "
+              "requirement against one; where it does not, the requirement is "
+              "stated in the specification prose or in a support module rather "
+              "than in a Rolle `CapabilityStatement`.")
+            w("")
+        w("The feature files concerned are:")
+        w("")
+        for rel in attribution.get("featuresWithoutRole") or []:
+            w(f"- `{rel}`")
+        w("")
+    if attribution.get("entriesPartiallyAttributed"):
+        w(f"> {attribution['entriesPartiallyAttributed']} defect(s) were measured "
+          "in both attributed and unattributed features. They appear in the "
+          "per-Akteur reports of the Akteure their attributed features reach, "
+          "with the unattributed cases absent from those documents' counts. Each "
+          "entry names every feature it covers.")
+        w("")
 
 
 def render_loader_appendix(w, results: dict) -> None:
@@ -2791,7 +3565,86 @@ def render_loader_appendix(w, results: dict) -> None:
     w("")
 
 
-def render_entry(w, e: dict) -> None:
+def render_entry_roles(w, e: dict, scope: RoleScope | None) -> None:
+    """Who one defect bears on, written into the defect itself.
+
+    Repeated on every entry rather than left to §1.1, because this document is
+    read one `GAP-nnn` at a time: whoever is handed one entry has to be able to
+    see from it alone whether closing it is required of the system under test or
+    only of an Akteur nobody is seeking confirmation for.
+    """
+    roles = e.get("roles") or {}
+    tagged = roles.get("rollen") or []
+    akteure_tagged = roles.get("akteureTagged") or []
+    if not tagged and not akteure_tagged:
+        w("**Bears on no Akteur.** The feature file(s) this defect was measured "
+          "in carry no role tag, so no `CapabilityStatement.imports` chain "
+          "reaches it and it cannot be attributed to an Akteur. It is a defect "
+          "either way; it is simply not one that any Akteur's confirmation turns "
+          "on. See §1.1.")
+        w("")
+        return
+
+    named = ", ".join(f"`{cs_id(u)}`" for u in tagged) or "—"
+    line = f"**Bears on** {named}"
+    if akteure_tagged:
+        line += (" (attributed to "
+                 + ", ".join(f"`{cs_id(u)}`" for u in akteure_tagged)
+                 + " directly, with no Rolle in between)")
+    blocks = roles.get("blocks") or []
+    optional_for = roles.get("optionalFor") or []
+
+    def _akteure(urls: list[str]) -> str:
+        """The Akteure, named in full in the consolidated report.
+
+        A scoped report names its own scope and counts the rest: this list runs
+        to ten names in a round read against every Akteur, and repeating all ten
+        under every entry of a document about one of them buries the one
+        statement that document exists to make. The full list is in
+        `GAP-ANALYSIS.md`, one entry per id.
+        """
+        if not scope or scope.canonical not in urls:
+            return ", ".join(f"`{cs_id(u)}`" for u in urls)
+        rest = len(urls) - 1
+        return (f"`{scope.id}`"
+                + (f" and {rest} other Akteur(e), named in `GAP-ANALYSIS.md`"
+                   if rest else ""))
+
+    if blocks:
+        line += ". Blocking for " + _akteure(blocks)
+    if optional_for:
+        line += ((". Optional" if not blocks else "; optional")
+                 + " for " + _akteure(optional_for)
+                 + ", which import(s) the Rolle(n) above with `MAY`")
+    if not blocks and not optional_for:
+        line += (". No Akteur of the loaded packages imports these Rollen, so "
+                 "the defect blocks no Akteur's confirmation")
+    w(line + ".")
+    w("")
+    if scope:
+        verdict = scope.verdict(e)
+        if verdict == "optional":
+            w(f"> For `{scope.id}`, the {KIND_NOUN[scope.kind]} this document is written "
+              "for, this is **not blocking**: every Rolle it was measured "
+              f"against is imported by `{scope.id}` with "
+              "`ExtensionISiKCapabilityStatementImportsExpectation` = `MAY`. "
+              "It is reported because an Akteur that chooses to present an "
+              "optional Rolle is still measured against it.")
+            w("")
+        elif verdict == "blocking":
+            w(f"> For `{scope.id}` this is **blocking**: at least one Rolle it "
+              f"was measured against is imported with `SHALL`.")
+            w("")
+    if roles.get("partiallyAttributed"):
+        w("> This defect was also measured in feature file(s) that carry no "
+          "role tag: "
+          + ", ".join(f"`{rel}`" for rel in roles["featuresWithoutRole"])
+          + ". The case count above covers all of its occurrences; a per-Akteur "
+            "report's counts do not.")
+        w("")
+
+
+def render_entry(w, e: dict, scope: RoleScope | None = None) -> None:
     """One entry of the work list: the defect, its occurrences, its evidence."""
     occ = e["occurrences"]
     first = occ[0]
@@ -2802,6 +3655,7 @@ def render_entry(w, e: dict) -> None:
       f"{', '.join(e['levels'])} / {', '.join(e['modules']) or 'unknown module'}. "
       f"Category `{e['category']}` — {e['reason']}.")
     w("")
+    render_entry_roles(w, e, scope)
 
     # 1. what was executed
     w("**Test step executed**")
@@ -3013,29 +3867,98 @@ def main() -> int:
     out_json = args.out_json or (
         out_md.parent / "gap-analysis.json" if args.out_md
         else run_dir / "gap-analysis.json")
+
+    # The attribution is computed once, from the consolidated analysis, and
+    # handed to every document including the scoped ones: a per-Akteur report
+    # that recomputed it could name a set of sibling documents that were never
+    # written, and its §7 is how a reader finds them.
+    assumption = analysis["roleAssumption"]
+    analysis["roleAttribution"] = role_attribution_summary(
+        analysis, assumption, analysis["roleGraph"])
+    decl_gaps = declaration_gaps(analysis)
+
+    # Every file this invocation writes, named before the first one is written so
+    # that each document can carry the whole list. 80-gap-report.sh reads it to
+    # know what to scan for credentials and to record in the bundle manifest: a
+    # glob over the bundle root would also pick up a scoped report left behind by
+    # an earlier round read against a different selection, and certify it as part
+    # of this one.
+    scoped_out = [(scope,
+                   out_md.parent / f"GAP-ANALYSIS-{scope.slug}.md",
+                   out_json.parent / f"gap-analysis-{scope.slug}.json")
+                  for scope in reported_scopes(assumption)]
+    documents = [out_md.name, out_json.name]
+    for _, scoped_md, scoped_json in scoped_out:
+        documents += [scoped_md.name, scoped_json.name]
+
+    def report_json(view: dict, scope: RoleScope | None) -> str:
+        """The JSON beside one document, consolidated or scoped."""
+        doc = {
+            "runId": results.get("runId"),
+            "generatedAt": generated_at,
+            "generator": "gap-analysis/gap_report.py",
+            "audience": "InterSystems IRIS for Health developers",
+            "authoritativeSource": results.get("authoritativeSource"),
+            # Every file of this document's own set, consolidated pair first.
+            # The same list in each of them, so any one file leads to all the
+            # others and a consumer can tell the set apart from whatever else
+            # the bundle root happens to hold.
+            "documents": documents,
+            "index": {"generatedAt": index.get("generatedAt"),
+                      "source": index.get("source"),
+                      "shapeDrift": index.get("shapeDrift"),
+                      "unclassifiedShapes": index.get("unclassifiedShapes")},
+            "categories": CATEGORIES,
+            "irisLociProvenance": index.get("irisLociProvenance"),
+            # Which Akteur this document was written for, and on whose authority.
+            # Carried in both halves of the pair so neither can be read without
+            # the scope it is true of.
+            "roleAssumption": assumption,
+            "roleAttribution": analysis["roleAttribution"],
+            # Not in "gaps": not failures of the official report, so a consumer
+            # counting gaps must not pick them up. See §4.1.
+            "roleDeclarationFindings": decl_gaps,
+            "reconciliation": analysis["reconciliation"],
+            "levels": analysis["levels"],
+            "warnings": analysis["warnings"],
+            "unjoinedSteps": analysis["unjoinedSteps"],
+            # Carried through verbatim from results.json rather than re-derived, and kept
+            # out of "gaps" on purpose: these are installation-time loader findings, not
+            # conformance failures, and a consumer counting gaps must not pick them up.
+            "packageLoaderFindings": results.get("packagePlanDeviations") or {},
+            "gaps": view["entries"],
+        }
+        if scope:
+            doc["scope"] = {
+                "id": scope.id, "canonical": scope.canonical,
+                "kind": scope.kind, "rollen": scope.rollen,
+                "document": analysis["roleAttribution"]["scopeDocuments"][scope.id],
+                "consolidated": out_md.name,
+            }
+            doc["scopeReconciliation"] = view["scopeReconciliation"]
+            # The ids this document does not carry, so that a reader of the JSON
+            # alone can tell an absent gap from an excluded one.
+            doc["excludedGaps"] = {
+                "bearingOnNoAkteur": [e["id"] for e in view["unattributedEntries"]],
+                "bearingOnOtherAkteureOnly": [e["id"] for e in view["outsideEntries"]],
+            }
+        return json.dumps(doc, indent=1, ensure_ascii=False) + "\n"
+
     out_md.write_text(render_markdown(round_, analysis), encoding="utf-8")
-    out_json.write_text(json.dumps({
-        "runId": results.get("runId"),
-        "generatedAt": generated_at,
-        "generator": "gap-analysis/gap_report.py",
-        "audience": "InterSystems IRIS for Health developers",
-        "authoritativeSource": results.get("authoritativeSource"),
-        "index": {"generatedAt": index.get("generatedAt"),
-                  "source": index.get("source"),
-                  "shapeDrift": index.get("shapeDrift"),
-                  "unclassifiedShapes": index.get("unclassifiedShapes")},
-        "categories": CATEGORIES,
-        "irisLociProvenance": index.get("irisLociProvenance"),
-        "reconciliation": analysis["reconciliation"],
-        "levels": analysis["levels"],
-        "warnings": analysis["warnings"],
-        "unjoinedSteps": analysis["unjoinedSteps"],
-        # Carried through verbatim from results.json rather than re-derived, and kept
-        # out of "gaps" on purpose: these are installation-time loader findings, not
-        # conformance failures, and a consumer counting gaps must not pick them up.
-        "packageLoaderFindings": results.get("packagePlanDeviations") or {},
-        "gaps": analysis["entries"],
-    }, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    out_json.write_text(report_json(analysis, None), encoding="utf-8")
+    written = [out_md.name]
+
+    # One pair per Akteur the round was read against, beside the consolidated
+    # pair and never in place of it. Same entries, same ids, each document
+    # weighing them by that Akteur's own `imports`. Suppressed for a single
+    # scope: it would be the consolidated document under another name, minus the
+    # gaps that bear on no Akteur - which is a loss, not a view.
+    for scope, scoped_md, scoped_json in scoped_out:
+        view = scope_view(analysis, scope)
+        scoped_md.write_text(render_markdown(round_, view, scope),
+                             encoding="utf-8")
+        scoped_json.write_text(report_json(view, scope), encoding="utf-8")
+        written.append(scoped_md.name)
 
     recon = analysis["reconciliation"]
     rel_md = out_md.relative_to(REPO) if out_md.is_relative_to(REPO) else out_md
@@ -3055,7 +3978,23 @@ def main() -> int:
           file=sys.stderr)
     for cat, n in sorted(recon["byCategory"].items(), key=lambda kv: -kv[1]):
         print(f"    {n:5d}  {cat}", file=sys.stderr)
-    print(f"  wrote {rel_md} and {out_json.name}", file=sys.stderr)
+    attribution = analysis["roleAttribution"]
+    sel = assumption.get("selection") or {}
+    print(f"  read against {len(sel.get('akteure') or [])} Akteur(e) / "
+          f"{len(sel.get('rollen') or {})} Rolle(n) "
+          f"({sel.get('provenance', 'unrecorded')}); "
+          f"{attribution['entriesAttributed']} of {attribution['entriesTotal']} "
+          f"finding(s) attributable, "
+          f"{attribution['entriesWithoutRole']} bear on no Akteur",
+          file=sys.stderr)
+    if decl_gaps:
+        print(f"  {len(decl_gaps)} role-declaration finding(s) on the SUT's own "
+              f"CapabilityStatement (DECL-nnn, §4.1, not in the gap count)",
+              file=sys.stderr)
+    print(f"  wrote {rel_md} and {out_json.name}"
+          + (f", and {len(written) - 1} per-Akteur report(s): "
+             + ", ".join(written[1:]) if len(written) > 1 else ""),
+          file=sys.stderr)
     for warn in analysis["warnings"]:
         print(f"  WARN {warn}", file=sys.stderr)
 

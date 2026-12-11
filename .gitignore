@@ -23,6 +23,17 @@ YKE44*
 id_rsa
 id_ed25519
 
+# --- Access details for a particular lab machine ---------------------------
+# remote-lab/ is where an operator keeps what is needed to reach their own test
+# rig: the host's address, the account to use, the private key, the licence key
+# dropped beside them. The key files are already covered above; the directory is
+# ignored whole because the *address* is the part that must not be tracked
+# either. It is not a secret, but it is not reproducible by anyone else, and a
+# reader who finds a reachable host in a tooling repository cannot tell whether
+# it is an example or something they are meant to use. `make check` enforces the
+# same rule from the other side, by refusing a tracked remote shell invocation.
+remote-lab/
+
 # --- Bulk archives: product images, installation kits, report bundles ------
 # No archive belongs in this repository: an image tarball or an installation kit
 # is licensed product and this is not a distribution channel for it, and a report

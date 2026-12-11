@@ -19,14 +19,53 @@ test, what it deliberately does not add, and how the resulting evidence is to be
 read. It is the companion of [09-known-limitations.md](09-known-limitations.md),
 which lists the deviations; here each one is explained once, with its reason.
 
-**It is off by default.** `CONNECT_ENABLE=false` in
-[.env.example](../../.env.example) §7, and with it false none of what follows is
-deployed: no authorization server, no TLS material, no OAuth configuration inside
-IRIS, and the round is configured exactly as every round taken before this
-section of the configuration existed. `Connect` is then reported as excluded for
-a missing environment prerequisite — category `ENVIRONMENT_PREREQUISITE`, which
-the gap report segregates from the SUT's own defects
-([07-reports.md](07-reports.md#categories)).
+**It is on by default, where the hardware carries it.** `CONNECT_ENABLE=auto` in
+[.env.example](../../.env.example) §7, and `auto` means *run the module unless this
+host cannot support it*. The module is one of the ten the level is confirmed
+against: a Stufe 5 archive without it is not the level's official scope, so leaving
+it out by default would make the default round unsubmittable.
+
+| `CONNECT_ENABLE` | Below the hardware floor | At or above it |
+|---|---|---|
+| `auto` (default) | the module is **dropped**, loudly, with the reason recorded in `run/connect-unsupported.json` and carried into `run.json` and every report. The other nine modules run | the module runs |
+| `true` | **the round stops before any container starts**, naming the shortfall and the three ways on | the module runs |
+| `false` | the module is not part of the round, recorded as an operator decision rather than a hardware limit | likewise |
+
+The floor is **the round's own memory floor plus 2 GiB, and 26 GiB of free disk**,
+enforced in [00-preflight.sh](../../scripts/00-preflight.sh) §11. The memory floor
+follows the pinned suite's scenario heap — 24 GiB with a 2.x suite, **40 GiB with a
+3.x one**, which is the only generation that carries this module — so in practice
+the enforced figure is **42 GiB of RAM**, against 40 without the module. The
+difference is the overlay's own claim — the authorization server's
+memory limit plus the Web Gateway's TLS listener, about 1.1 GiB, and 718 MB of
+image — which is memory IRIS's default claim of a quarter of the host does not
+cover, so a host that just clears the floor without the overlay does not clear it
+with the overlay. A round the hardware cannot support fails **early and on the
+terminal**, not three hours later as 32 authorization failures that read like
+findings against the SUT.
+
+`make test-connect` is always treated as `true`. Naming that invocation is an
+explicit request, whatever `CONNECT_ENABLE` says, so it stops rather than silently
+producing a round without the module it was asked for.
+
+**Hardware is not the only way the module can be out of reach**, and since the
+default became `auto` it is no longer the likeliest one: the module exists in suite
+generation **3.x only**, so a round against a pinned 2.x suite has no `@Connect`
+case to measure and this rig holds no Tiger configuration to measure it with. §11
+decides that by the same rule — `true` stops, `auto` drops the module and records
+why — rather than leaving it to surface mid-`make up` as a missing template. Unlike
+the hardware case this is **not a defect of the round**: a 2.x suite's Stufe 5 scope
+is complete without the module, because that suite carries none of its cases. The
+record's `cause` field separates the two (`hardware`, `suite`) so a reader does not
+have to parse the sentence to learn whether more memory would have helped.
+
+With the module not part of the round — by hardware, by `false`, or by a `without-connect`
+scope — none of what follows is deployed: no authorization server, no TLS material,
+no OAuth configuration inside IRIS, and the round is configured exactly as every
+round taken before this section of the configuration existed. `Connect` is then
+reported as excluded for a missing environment prerequisite — category
+`ENVIRONMENT_PREREQUISITE`, which the gap report segregates from the SUT's own
+defects ([07-reports.md](07-reports.md#categories)).
 
 ## What the module requires, and who is required to supply it
 
@@ -154,7 +193,7 @@ This is the form `CASE-EVIDENCE.md` emits for a bearer-carrying case
 
 ## The endpoint's authentication posture
 
-A round with `CONNECT_ENABLE=true` leaves the Stufe 5 endpoint in a **different**
+A round that includes this module leaves the Stufe 5 endpoint in a **different**
 posture from a round without it. This is the single most consequential statement
 in this document, so it is given with its measurement.
 
@@ -373,7 +412,7 @@ partitioned scope would be submitting something the certificate does not
 describe. The procedure itself is in
 [../de/02-bestaetigungsverfahren.md](../de/02-bestaetigungsverfahren.md).
 
-So the `Connect` module runs **twice** in a round with `CONNECT_ENABLE=true`, and
+So the `Connect` module runs **twice** in a round that includes it, and
 a round holds two Stufe 5 archives:
 
 | Archive | `scopePartition` in its `run.json` | What it is |
@@ -399,7 +438,9 @@ is why a `Connect` clause quotes an exchange that carries a bearer token while a
 
 ## Running it
 
-Set `CONNECT_ENABLE=true` in `.env` before `make resolve`, then:
+Nothing has to be set: `CONNECT_ENABLE=auto` is the default and a host that clears
+the floor runs the module. Set it to `true` before `make resolve` to require it —
+then an undersized host stops the round instead of dropping the module from it.
 
 ```
 make up                    # also issues run/tls/* and starts the authorization server
@@ -439,20 +480,35 @@ cannot be mistaken for a measurement.
 
 ### Additional hardware
 
-A round with `CONNECT_ENABLE=true` needs about **1.1 GiB of host memory more**
+A round that includes this module needs about **1.1 GiB of host memory more**
 than one without — the authorization server's limit (measured at 601 MiB resident
 of the 1 GiB it is given) plus the Web Gateway's TLS listener. IRIS's own default
 of 25 % of host memory is unchanged by it, so the extra memory has to be real and
 not borrowed from what IRIS already claims. **A host sized for a round without
-this overlay is not automatically large enough for one with it:** the measured
-floor without it is 31 GiB, so the 32 GiB minimum no longer clears the floor, and
-the minimum for a `Connect` round is stated as **36 GiB**. `make preflight` warns
-below 26 GiB instead of 24 GiB when the switch is on.
+this overlay is not automatically large enough for one with it.**
+
+The dominant term, though, is not the overlay: it is the scenario heap, and that
+belongs to the pinned suite. This module exists only in suite generation 3.x,
+whose Stufe 5 was measured to need a **32 GiB** heap
+([06-execution.md](06-execution.md#stufe-5-needs-heap-and-running-short-of-it-costs-the-whole-level)),
+which puts the memory floor at 40 GiB before the overlay and **42 GiB** with it.
+The 2.x arithmetic that produced 31, 36 and 26 GiB was measured at a 16 GiB heap
+and does not transfer to a `Connect` round, because no 2.x suite has one.
+
+Two numbers, and they answer different questions. **48 GiB** is the sizing
+recommendation for a 3.x round in [../../INSTALL.md](../../INSTALL.md#2-hardware):
+the configuration such a round should be given. **42 GiB of RAM and 26 GiB of free
+disk** is what `make preflight` enforces for the module — the point below which it
+demonstrably cannot be deployed at all, rather than the point below which it is
+unwise. Between the two a round runs and may be slow; below the enforced floor it
+does not run, and which of the three outcomes follows is the table at the top of
+this document.
 
 The other two costs are smaller and also measured: **718 MB** of disk for the
 authorization-server image, about **60 MB** for the second archive, and **107
 seconds** of wall-clock time for the second invocation, which runs 32 cases rather
-than a whole level. The sizing table, and the arithmetic behind the 36 GiB, are in
+than a whole level (108 seconds when the same module was measured again on suite
+3.0.9). The sizing table, and the arithmetic behind every floor named here, are in
 [../../INSTALL.md](../../INSTALL.md#2-hardware).
 
 Note also that this rig does not configure HugePages, which InterSystems

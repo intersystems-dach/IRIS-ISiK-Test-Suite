@@ -18,7 +18,8 @@ make preflight  →  resolve  →  packages  →  up  →  seed  →  test  → 
                                                  test-stufe3, danach
                                                  test-stufe5 — nacheinander
                                                             │
-                                                 nur bei CONNECT_ENABLE=true:
+                                                 ist das Modul Connect Teil des
+                                                 Durchgangs — der Regelfall —:
                                                  danach tokens, dann test-connect
 ```
 
@@ -35,15 +36,24 @@ Containerstart genau ein Maven-Profil aus und leert zu Beginn jedes Laufs sein
 Berichtsverzeichnis. Die Berichte einer Stufe werden daher aus dem Container
 herausgeholt, bevor die nächste Stufe starten darf.
 
-Ist `CONNECT_ENABLE=true` gesetzt, tritt **ein weiterer Containerstart hinzu** —
-hinzugefügt, nicht ersetzend: der offizielle Lauf der Stufe 5 findet unverändert und
-in vollem Umfang statt, und erst danach läuft das Modul `Connect` ein zweites Mal,
-mit echten Zugriffstoken und über die TLS-Adresse. Begründung dafür, warum dies
-nicht in einem Lauf möglich ist, in
+Ist das Modul `Connect` Teil des Durchgangs, tritt **ein weiterer Containerstart
+hinzu** — hinzugefügt, nicht ersetzend: der offizielle Lauf der Stufe 5 findet
+unverändert und in vollem Umfang statt, und erst danach läuft das Modul `Connect`
+ein zweites Mal, mit echten Zugriffstoken und über die TLS-Adresse. Begründung
+dafür, warum dies nicht in einem Lauf möglich ist, in
 [../en/08-connect.md](../en/08-connect.md#why-connect-is-a-separate-invocation);
-die Voraussetzungen des Moduls in [01-uebersicht.md](01-uebersicht.md). Die
-Voreinstellung ist `false`; eine Runde ohne diesen Schalter führt diesen Schritt
-nicht aus und erzeugt kein zusätzliches Archiv.
+die Voraussetzungen des Moduls in [01-uebersicht.md](01-uebersicht.md).
+
+**Dies ist der Regelfall.** Voreinstellung ist `CONNECT_ENABLE=auto`: der Schritt
+findet statt, sofern der Host die Untergrenze des Moduls erreicht (Speichergrenze
+des Durchgangs zuzüglich 2 GiB — 42 GiB bei einer Testsuite der Generation 3.x — und
+26 GiB freier Plattenplatz, durchgesetzt in Schritt 1). Erreicht er
+sie nicht, wird das Modul mit aufgezeichneter Begründung ausgelassen und die übrigen
+neun Module laufen unverändert; `CONNECT_ENABLE=true` macht daraus einen Abbruch,
+`false` lässt das Modul als Entscheidung der bedienenden Person aus. In den beiden
+letztgenannten Fällen entsteht kein zusätzliches Archiv, und der Durchgang hält
+fest, weshalb. Tabelle und Begründung in
+[01-uebersicht.md](01-uebersicht.md#modul-connect-bearer-token-tls-und-autorisierungsserver).
 
 ## Kennung des Durchgangs
 
@@ -67,8 +77,34 @@ freier Plattenplatz (Warnung, kein Abbruch), die Verfügbarkeit der Host-Ports
 52773, 51972, 9010, 9011 und dass das Netz `172.31.0.0/24` weder mit einem
 bestehenden Docker-Netz noch mit einer Route des Hosts kollidiert.
 
-**Nachweis:** die Ausgabe des Schritts. Ein Fehlschlag benennt die einzelne nicht
-erfüllte Voraussetzung.
+**Die Hardware-Untergrenze des Moduls `Connect` wird hier durchgesetzt, nicht
+angemahnt.** Für den Durchgang ohne das Modul bleiben Plattenplatz (25 GiB) und
+Arbeitsspeicher Empfehlungen und erzeugen eine Warnung: ein knapper Durchgang wird
+langsam, und die bedienende Person kann etwas wissen, was dieses Skript nicht
+weiß. Die Speichergrenze wird dabei aus dem Haldenspeicher der gepinnten Testsuite
+abgeleitet — 16 GiB bei einer 2.x-, 32 GiB bei einer 3.x-Testsuite, jeweils zuzüglich
+etwa 8 GiB für IRIS, das Web Gateway und den Host, also 24 bzw. 40 GiB.
+**Abgebrochen** wird dagegen, wenn `TESTSUITE_HEAP_MAX` unter dem für die gepinnte
+Testsuite gemessenen Wert liegt: diese Kombination ist keine Unwägbarkeit, sondern
+eine Messung (siehe Abschnitt zur Ausführung weiter unten). Für das Modul `Connect`
+gilt das Gleiche, denn was auf dem Spiel steht, sind 32 verpflichtende Prüffälle der
+Stufe, und der Fehlschlag äußert sich als Archiv, das sie auslässt. Unterschreitet
+der Host **die um 2 GiB erhöhte Speichergrenze (26 GiB bei einer 2.x-Testsuite) oder
+26 GiB freien Plattenplatz**, so
+
+* bricht der Schritt bei `CONNECT_ENABLE=true` **ab** und nennt die drei
+  Möglichkeiten, dies aufzulösen (Host vergrößern, `auto`, `false`);
+* lässt er bei `CONNECT_ENABLE=auto` das Modul aus, schreibt die Begründung samt
+  Messwerten nach `run/connect-unsupported.json` und setzt den Durchgang mit den
+  übrigen neun Modulen fort.
+
+Gemessen wird dabei gegen das, was die bedienende Person **angefordert** hat, und
+nicht gegen das, was eine frühere Prüfung festgestellt hat: andernfalls ließe ein
+stehengebliebener Vermerk einen weiterhin zu kleinen Host die Prüfung bestehen.
+
+**Nachweis:** die Ausgabe des Schritts und, im Falle der Auslassung,
+`run/connect-unsupported.json`, dessen Inhalt in `run.json` übernommen wird. Ein
+Fehlschlag benennt die einzelne nicht erfüllte Voraussetzung.
 
 ## Schritt 2 — Festlegung der Versionen (`make resolve`)
 
@@ -208,17 +244,49 @@ kein stehengebliebener Container der Testsuite. Jede dieser Bedingungen ist
 abbrechend, weil ihr Fehlschlag sonst nicht als Fehler, sondern als *plausibel
 aussehender falscher Bericht* auftritt.
 
+**Ebenfalls vor dem Start** wird festgelegt, gegen welchen Akteur das Ergebnis
+gelesen wird. Drei Teilschritte, in dieser Reihenfolge, sämtlich bevor ein Container
+der Testsuite läuft:
+
+1. `/metadata` des Prüfgegenstands wird gelesen und, sofern die Antwort als
+   `CapabilityStatement` auswertbar ist, als `sut-capabilitystatement.json` im
+   Laufverzeichnis abgelegt. Damit ist das Dokument, über das die
+   Deklarationsprüfung urteilt, dasjenige, gegen das die Szenarien ausgeführt
+   wurden. Eine nicht auswertbare Antwort wird **nicht** abgelegt; die Deklaration
+   gilt dann als nicht geprüft — nicht als bestanden —, und die Ergebnisse der
+   Szenarien bleiben davon unberührt.
+2. Die Auswahl aus `ISIK_ROLES` oder `ROLES=` wird gegen den Katalog der geladenen
+   ISiK-Pakete aufgelöst, unter Hinzuziehung der zuvor abgelegten Selbstauskunft.
+   Ein unbekannter Name ist abbrechend, mit dem Katalog auf der Fehlerausgabe: ein
+   Tippfehler darf keinen dreistündigen Lauf kosten.
+3. Die vollständige Auflösung wird als `role-selection.json` im Laufverzeichnis
+   abgelegt und in `run.json` unter `roleSelection` übernommen, einschließlich der
+   Herkunft der Annahme und jeder Abweichung zwischen Auswahl und Selbstauskunft.
+
+Keiner dieser drei Teilschritte schränkt den ausgeführten Umfang ein; sie
+entscheiden ausschließlich, gegen wessen Anforderungen das Ergebnis anschließend
+gelesen wird (siehe
+[01-uebersicht.md](01-uebersicht.md#gegen-welchen-akteur-ein-ergebnis-gelesen-wird)).
+
 Während des Laufs wird die vollständige Ausgabe des Containers nach
 `reports/<run-id>/<variant>/run.log` geschrieben. `TESTSUITE_TIMEOUT` (Voreinstellung
 10800 s = 3 h) ist die Obergrenze je Stufe.
 
-Auf dem Labor-Host gemessen (8 vCPU, 31 GiB): Stufe 3 **1250 s** (20 min 50 s, 506
-Prüffälle), Stufe 5 **2050 s** (34 min 10 s, 895 Prüffälle). Beide Werte stehen als
-`durationSeconds` in `run.json` des jeweiligen Durchgangs und sind damit für jeden
-weiteren Durchgang unmittelbar vergleichbar. Die Messung für Stufe 5 gilt **nur mit
-`TESTSUITE_HEAP_MAX=16g`**; ohne diese Einstellung erreicht die Stufe das Zeitlimit,
-ohne einen Bericht zu erzeugen (Begründung und Messwerte in
-`docs/en/06-execution.md`).
+Auf dem Labor-Host gemessen (8 vCPU, 31 GiB), Testsuite 2.7.0: Stufe 3 **1250 s**
+(20 min 50 s, 506 Prüffälle), Stufe 5 **2050 s** (34 min 10 s, 895 Prüffälle). Für
+Testsuite 3.0.9, die keine Stufe 3 enthält, wurde Stufe 5 auf einem Host mit 16
+vCPU und 62 GiB mit **2407 s** (40 min 7 s, 1233 Prüffälle) gemessen, das Modul
+`Connect` mit **108 s** (32 Prüffälle). Alle Werte stehen als `durationSeconds` in
+`run.json` des jeweiligen Durchgangs und sind damit für jeden weiteren Durchgang
+unmittelbar vergleichbar.
+
+Die Messung für Stufe 5 gilt jeweils **nur mit dem für die gepinnte Testsuite
+gemessenen Haldenspeicher**: `TESTSUITE_HEAP_MAX=16g` für 2.7.0, **`32g` für
+3.0.9**. Mit einem kleineren Wert erreicht die Stufe das Zeitlimit, ohne einen
+Bericht zu erzeugen; für 3.0.9 trat das bei 16g nach 42 Minuten ein. `make
+preflight` verweigert den Durchgang, wenn die Einstellung unter dem für die
+gepinnte Testsuite gemessenen Wert liegt (Begründung und Messwerte in
+`docs/en/06-execution.md` sowie bei `TESTSUITE_HEAP_MAX` in `.env.example`).
 
 Nach dem Lauf werden die Berichtsarchive **unverändert und unverzüglich** aus dem
 Container geholt — unverzüglich, weil der nächste Containerstart das
@@ -240,25 +308,37 @@ die Anfrage- und Antwortinhalte.
 | `<variant>/official/debug-report.zip` | das Diagnosearchiv der Suite, unverändert |
 | `<variant>/official/SHA256SUMS` | SHA-256 über die Archive, wie empfangen |
 | `<variant>/run.log` | die vollständige Ausgabe des Containers |
-| `<variant>/run.json` | was gelaufen ist: Kennung, Profil, Tag-Ausdruck, ob offizieller Umfang, Zeiten, Prüfgegenstand mit Digest und `$ZV`, Prüfwerkzeug mit Digest, Bereitstellungsentscheidungen, **Zugangsdaten**, Zusammenfassung des Ladenachweises, Archive mit SHA-256 |
+| `<variant>/run.json` | was gelaufen ist: Kennung, Profil, Tag-Ausdruck, ob offizieller Umfang, Zeiten, Prüfgegenstand mit Digest und `$ZV`, Prüfwerkzeug mit Digest, Bereitstellungsentscheidungen, **Zugangsdaten**, Zusammenfassung des Ladenachweises, Archive mit SHA-256, und unter `roleSelection` die vollständige Rollenannahme mit ihrer Herkunft |
+| `<variant>/sut-capabilitystatement.json` | die Selbstauskunft des Prüfgegenstands, wie vor dem Lauf von `/metadata` erhalten — der Nachweis für die Deklarationsprüfung. Fehlt, wenn die Antwort kein `CapabilityStatement` war |
+| `<variant>/role-selection.json` | die aufgelöste Rollenauswahl: je Akteur seine Importkanten, je Rolle ihre Erwartung, der Katalog, gegen den aufgelöst wurde, und die Befunde der Deklarationsprüfung |
 
 `run.json` wird auch dann geschrieben, wenn der Lauf kein Archiv erzeugt hat: ein
 Lauf ohne Ergebnis ist selbst eine Tatsache, über die der Durchgang Rechenschaft
 ablegen muss.
 
-### Schritt 6b — das Modul `Connect` (`make test-connect`, nur bei `CONNECT_ENABLE=true`)
+### Schritt 6b — das Modul `Connect` (`make test-connect`)
 
 Dieser Schritt ist **zusätzlich** und findet nach dem vollständigen Lauf der Stufe 5
-statt. Er führt denselben Tag-Ausdruck wie die Stufe 5 aus, auf das Modul `Connect`
+statt. Er ist der Regelfall: er entfällt nur bei `CONNECT_ENABLE=false` oder auf
+einem Host unterhalb der in Schritt 1 durchgesetzten Untergrenze. `make
+test-connect` fordert das Modul ausdrücklich an und wird deshalb wie
+`CONNECT_ENABLE=true` behandelt — ein ausdrücklich angeforderter Lauf soll nicht
+stillschweigend übersprungen werden. Er führt denselben Tag-Ausdruck wie die Stufe 5 aus, auf das Modul `Connect`
 eingeschränkt, gegen dieselbe Instanz desselben Prüfgegenstands, mit demselben
 `RUN_ID` und mit demselben Testdatenbestand — der einzige Unterschied liegt darin,
 wie sich die Anfragen ausweisen und über welche Adresse sie den Prüfgegenstand
 erreichen.
 
-Das Modul `Connect` existiert **nur in der Generation 3.x der Testsuite**. Ist
-`CONNECT_ENABLE=true` gesetzt, während die festgelegte Version keine Stufe 5 trägt,
-bricht die Konfigurationserzeugung mit einer Begründung ab, anstatt eine Runde ohne
-diesen Lauf zu erzeugen.
+Das Modul `Connect` existiert **nur in der Generation 3.x der Testsuite**. Ist eine
+Version der Generation 2.x festgelegt, so entscheidet Schritt 1 darüber nach
+derselben Regel wie über die Hardware: bei `CONNECT_ENABLE=true` bricht die Prüfung
+der Voraussetzungen ab, bei `auto` wird das Modul mit der Begründung „diese
+Suiteversion trägt es nicht“ ausgelassen. Letzteres ist **kein Mangel des
+Durchgangs**: eine Suite der Generation 2.x enthält keinen `@Connect`-Prüffall, der
+offizielle Umfang ihrer Stufe 5 ist also auch ohne das Modul vollständig. Das Feld
+`cause` in `run/connect-unsupported.json` unterscheidet die beiden Ursachen
+(`suite`, `hardware`), damit eine lesende Stelle nicht aus dem Satz erschließen
+muss, ob mehr Arbeitsspeicher geholfen hätte.
 
 `make test-connect` ruft zuvor `make tokens` auf. Die Token werden damit **so spät
 wie möglich** bezogen: ihre Lebensdauer beträgt eine Stunde, das Laden der Testdaten
@@ -498,12 +578,16 @@ zusätzlichen Arbeitsspeicher belegt (etwa 1,1 GiB, siehe
 [../en/08-connect.md](../en/08-connect.md#additional-hardware)).
 
 **Der Mindestbedarf eines Durchgangs mit dem Modul `Connect` ist deshalb höher.**
-Die gemessene Untergrenze eines Durchgangs ohne das Modul beträgt 31 GiB
-Arbeitsspeicher; mit den zusätzlichen 1,1 GiB unterschreitet ein Host mit 32 GiB
-diese Grenze. Als Mindestausstattung eines Durchgangs mit dem Modul sind daher
-36 GiB angegeben — ein rechnerischer Wert, keine Messung: alle bisherigen
-Durchgänge mit dem Modul wurden auf dem Host mit 16 vCPU und 64 GiB ausgeführt.
-Herleitung und Tabelle in [../../INSTALL.md](../../INSTALL.md#2-hardware).
+Die gemessene Untergrenze eines Durchgangs ohne das Modul beträgt bei einer
+Testsuite der Generation 2.x 31 GiB Arbeitsspeicher; mit den zusätzlichen 1,1 GiB
+unterschreitet ein Host mit 32 GiB diese Grenze. Diese Rechnung gilt jedoch für
+einen Haldenspeicher von 16 GiB, und das Modul existiert ausschließlich in der
+Generation 3.x, deren Stufe 5 32 GiB Haldenspeicher benötigt. Maßgeblich ist daher
+die Speichergrenze der Generation 3.x zuzüglich des Moduls: durchgesetzt werden
+42 GiB, als Mindestausstattung sind **48 GiB** angegeben — ein rechnerischer Wert,
+keine Messung: alle bisherigen Durchgänge mit dem Modul wurden auf dem Host mit
+16 vCPU und 64 GiB ausgeführt. Herleitung und Tabelle in
+[../../INSTALL.md](../../INSTALL.md#2-hardware).
 
 ### An der Dokumentation der Zugangsdaten
 

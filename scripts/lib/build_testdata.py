@@ -155,6 +155,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from derive_testdata import staged_file_name  # noqa: E402
+from extract_requirements import load_basekeys  # noqa: E402
 from requirements_corpus import testdata_contract  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
@@ -425,9 +426,24 @@ class Overlay:
     documents still comes from `requirements.json`, which the caller enforces by
     merging this result *under* the contract.
 
-    The two directories are where those two statements live: the rendered
-    configuration, and the staged tree the suite is given. Both are settings of
-    the run, so they are held here, and the level is what varies.
+    The two directories are where those two statements live: the configuration,
+    and the tree of files it names. Both are settings of the run, so they are
+    held here, and the level is what varies.
+
+    Either directory may name the round's own copy or the source that copy is
+    produced from, and the caller chooses which. A round names
+    `run/tiger` and `run/testdata` - the configuration it will actually hand the
+    suite. A check that runs before any round names `tiger/` (or `tiger/v3/`)
+    and `testdata/` (or `testdata/v3/`), and reads the `*.yaml.tmpl` the
+    rendered configuration is produced from. The second is equivalent, not an
+    approximation of the first: an overlay's `filename`/`baseKey` pair is a
+    literal in the template, carried through verbatim because the renderer
+    substitutes `@NAME@` placeholders and those two lines contain none; and
+    `30-render-config.sh` stages the file itself with `cp`, so the staged copy
+    is byte-identical to the authored one. The alternative - reading nothing
+    before a round - made `make check` report every Stufe 3 body that needs an
+    overlay key as an unresolved placeholder, i.e. report an unrendered
+    configuration as a defect of the corpus.
     """
 
     config_dir: Path
@@ -438,32 +454,61 @@ class Overlay:
         """The overlay as the command line locates it."""
         return Overlay(args.suite_config, args.staged_testdata)
 
-    def at_level(self, level: str) -> dict[str, str]:
-        """Qualified `<ns>.<key>` -> value, for one level.
+    def entries_at(self, level: str) -> list[tuple[Path, str]]:
+        """This project's overlay files for one level, as `(path, baseKey)`.
 
-        An empty mapping when the configuration has not been rendered yet, so
-        that `--check-only` on a clean tree still works; a placeholder that
-        needed an overlay key then reports unresolved, exactly as before.
+        The path is relative to `testdata`, which is how a configuration names
+        it - the container sees `testdata/<Level>/<file>` whichever directory
+        the host copy lives in.
+
+        The rendered configuration is preferred when it exists, because for a
+        round it is the statement that will actually be executed. The template
+        is read only when it does not; an empty list when neither is there, so
+        that `--check-only` against a directory that holds no configuration at
+        all still renders, and a placeholder that needed an overlay key then
+        reports unresolved rather than aborting.
         """
-        cfg_path = self.config_dir / f"tiger-isik-{level.lower()}.yaml"
-        if not cfg_path.is_file():
+        rendered = self.config_dir / f"tiger-isik-{level.lower()}.yaml"
+        if rendered.is_file():
+            try:
+                import yaml
+            except ImportError:                          # pragma: no cover
+                return []
+            cfg = yaml.safe_load(rendered.read_text(encoding="utf-8")) or {}
+            out = []
+            for entry in cfg.get("additionalConfigurationFiles") or []:
+                name = entry.get("filename") or ""
+                base = entry.get("baseKey")
+                if base and OVERLAY_GLOB in Path(name).name:
+                    out.append((Path(name).relative_to("testdata"), base))
+            return out
+
+        if not any(self.config_dir.glob(f"tiger-isik-{level.lower()}*.yaml.tmpl")):
+            return []
+        # The same reader the requirement extractor uses on the same templates,
+        # so "loaded under this baseKey" means one thing across the repository
+        # rather than two that can drift. It covers every template in the
+        # directory, which for 2.x is both levels, so the level is filtered here.
+        out = []
+        for rel, base in load_basekeys(self.config_dir).items():
+            path = Path(rel)
+            if (OVERLAY_GLOB in path.name
+                    and path.parts[0].lower() == level.lower()):
+                out.append((path, base))
+        return out
+
+    def at_level(self, level: str) -> dict[str, str]:
+        """Qualified `<ns>.<key>` -> value, for one level."""
+        entries = self.entries_at(level)
+        if not entries:
             return {}
         try:
             import yaml
         except ImportError:                              # pragma: no cover
             return {}
-        cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
         out: dict[str, str] = {}
-        for entry in cfg.get("additionalConfigurationFiles") or []:
-            name = entry.get("filename") or ""
-            base = entry.get("baseKey")
-            if not base or OVERLAY_GLOB not in Path(name).name:
-                continue
-            # The configuration names the file as the container sees it
-            # (`testdata/<Level>/<file>`); on the host the staged copy is the
-            # same path under run/testdata/, which is the copy the suite is
-            # given.
-            src = self.staged / Path(name).relative_to("testdata")
+        for rel, base in entries:
+            src = self.staged / rel
             if not src.is_file():
                 continue
             rows = yaml.safe_load(src.read_text(encoding="utf-8")) or {}
@@ -660,11 +705,15 @@ def main() -> int:
                     default=REPO / "vendor" / "package-plan.json",
                     help="which ISiK packages back each endpoint")
     ap.add_argument("--suite-config", type=Path, default=REPO / "run" / "tiger",
-                    help="the rendered Tiger configuration directory, read for "
-                         "the test-data overlay files it declares")
+                    help="the Tiger configuration directory, read for the "
+                         "test-data overlay files it declares; the rendered "
+                         "run/tiger of a round, or tiger/ (tiger/v3/) to read "
+                         "the templates before one has been rendered")
     ap.add_argument("--staged-testdata", type=Path,
                     default=REPO / "run" / "testdata",
-                    help="the staged test-data contract tree the suite is given")
+                    help="the test-data contract tree that configuration names: "
+                         "the staged run/testdata of a round, or the authored "
+                         "testdata/ (testdata/v3/) it is copied from")
     ap.add_argument("--check-only", action="store_true",
                     help="report what would be built, write nothing")
     ap.add_argument("--allow-incomplete", action="store_true",

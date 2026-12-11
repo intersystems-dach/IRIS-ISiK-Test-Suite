@@ -6,9 +6,9 @@ Sprache der ISiK-Spezifikation und des *Bestätigungsverfahrens*.
 
 | Dokument | Inhalt |
 |---|---|
-| [01-uebersicht.md](01-uebersicht.md) | Prüfgegenstand, Prüfwerkzeug, Prüfumgebung, Prüfumfang |
+| [01-uebersicht.md](01-uebersicht.md) | Prüfgegenstand, Prüfwerkzeug, Prüfumgebung, Prüfumfang — und gegen welchen ISiK-Akteur ein Ergebnis gelesen wird |
 | [02-bestaetigungsverfahren.md](02-bestaetigungsverfahren.md) | Die durchgeführten Schritte, in der Reihenfolge ihrer Ausführung, mit Nachweis je Schritt |
-| [03-ergebnisse.md](03-ergebnisse.md) | Wie ein Ergebnis dieser Umgebung zu lesen ist, welche Nachweise es belegen, und die Zugangsdaten zur Umgebung |
+| [03-ergebnisse.md](03-ergebnisse.md) | Wie ein Ergebnis dieser Umgebung zu lesen ist, welche Nachweise es belegen, die Dokumente je Akteur, und die Zugangsdaten zur Umgebung |
 
 Das Modul `Connect` der Stufe 5 weist sich mit OAuth-2.0-Zugriffstoken selbst aus
 und setzt deshalb einen Autorisierungsserver und eine TLS-Verbindung voraus, die

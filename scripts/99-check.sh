@@ -863,9 +863,18 @@ else
   # and checking only one of them would miss the resources the other supplies.
   CHECK_SRC=()
   for root in $SUITE_FHIR_ROOTS; do CHECK_SRC+=(--src "$root"); done
+  # The overlay files are named by the Tiger CONFIGURATION, and this check runs
+  # before any round has rendered one - so it names the templates and the
+  # authored contract tree the rendered configuration and the staged tree are
+  # produced from. Equivalent by construction, and not optional: without it
+  # every Stufe 3 body carrying {{data.atc-code-version}} - a key only the
+  # overlay defines at that level - renders as an unresolved placeholder, and
+  # `make check` reports an unrendered configuration as a broken corpus.
   if out="$(python3 scripts/lib/build_testdata.py \
               --packages "$CHECK_PACKAGES" --out "$BUILD_TMP" \
-              --levels "$SUITE_LEVELS" "${CHECK_SRC[@]}" 2>&1)"; then
+              --levels "$SUITE_LEVELS" "${CHECK_SRC[@]}" \
+              --suite-config "$SUITE_TIGER_DIR" \
+              --staged-testdata "$SUITE_TESTDATA_ROOT" 2>&1)"; then
     pass "test data renders for ${SUITE_LEVELS}"
     printf '%s\n' "$out" | grep -E '^Stufe[35]:' | sed 's/^/        /'
     # The renderer notes every meta.profile claim that no assertion corroborates -
@@ -962,6 +971,30 @@ else
 
   rm -rf "$BUILD_TMP"
 fi
+
+# -----------------------------------------------------------------------------
+section "5c. The Akteur/Rolle census"
+# -----------------------------------------------------------------------------
+# Which gaps block a confirmation is computed from one graph, and that graph is
+# read out of the ISiK FHIR packages rather than written here. An upstream
+# release that renames a Rolle, adds an Akteur or drops an `_imports` expectation
+# therefore changes every scoped verdict without changing a line of this
+# repository - and changes it silently, because a missing expectation is recorded
+# as "unstated" and a renamed Rolle as `dangling`, both of which are reported and
+# neither of which fails anything.
+#
+# scripts/lib/role_census.py holds the census measured on de.gematik.isik 5.1.3
+# and suite 3.0.9 and asserts a built index against it. Exit 3 is "nothing to
+# assert yet", which is the normal state of a host that has not run
+# `make packages`, so it is a skip and not a failure.
+census_out="$(python3 scripts/lib/role_census.py --suite-version "$SUITE_VERSION" 2>&1)"
+case $? in
+  0) pass "the Akteur/Rolle graph matches the pinned census"
+     printf '%s\n' "$census_out" | sed 's/^/      /' ;;
+  3) skip "$(printf '%s' "$census_out" | head -n 1)" ;;
+  *) fail "the attribution index does not reproduce the pinned Akteur/Rolle census:"
+     printf '%s\n' "$census_out" | sed 's/^/        /' ;;
+esac
 
 # -----------------------------------------------------------------------------
 section "6. Cross-file consistency"
@@ -1140,6 +1173,15 @@ internal = {
     # the threshold and the clause of the warning that explains it, set together
     # for the same reason as NEED_GIB above. TESTSUITE_HEAP_MAX, which that check
     # reads, IS operator-facing and is documented in .env.example.
+    # SUITE_HEAP_GIB is suite_min_heap_gib() in lib.sh - what the pinned suite's
+    # Stufe 5 was MEASURED to complete with - and HEAP_GIB is the operator's own
+    # TESTSUITE_HEAP_MAX read back as a number so the two can be compared. The
+    # floor is the second plus MEM_BESIDE_HEAP_GIB, and MEM_CONNECT_EXTRA_GIB for
+    # a Connect round; both are measured costs of the rest of the stack, so an
+    # operator who could set them could clear a check against a host that cannot
+    # carry the round.
+    "SUITE_HEAP_GIB", "HEAP_GIB", "MEM_BESIDE_HEAP_GIB",
+    "MEM_CONNECT_EXTRA_GIB",
     "MEM_KB", "MEM_GIB", "MEM_NEED_GIB", "MEM_OVERLAY_NOTE",
     "PORT_CLASH", "EXISTING_NET", "KEY", "C_RESET", "C_BOLD", "C_RED", "C_GRN",
     # 00-preflight.sh's licence-key locals. IRIS_KEY_PATH is exported for the compose
@@ -1286,6 +1328,25 @@ internal |= {"RUN_TESTS_ON_START", "ACTIVATE_WORKFLOW_UI"}
 # IRIS_VERSION_TRACK and the pinned versions; a value set by hand would ask for a
 # resolution against an image the round does not run.
 internal |= {"TAG_IMAGE", "TAG_TRACK", "TAG_PINNED", "TAG_LABEL"}
+# The Connect module's hardware floor, and the shortfall 00-preflight.sh section
+# 11 measured against it. Derived in INSTALL.md section 2 from the overlay's
+# measured cost, not configurable: an operator who could lower the floor could
+# produce a round that deploys the module on a host that cannot carry it, which
+# is the outcome that section exists to prevent. CONNECT_SUPPRESSED_FILE is the
+# marker it writes, named in lib.sh so every stage agrees on the path.
+# CONNECT_SUITE_WHY is the other way the module can be out of reach: the pinned
+# suite has no such module. Measured from TESTSUITE_VERSION, never authored.
+internal |= {"CONNECT_NEED_GIB", "MEM_CONNECT_NEED_GIB",
+             "CONNECT_SHORT_BY", "CONNECT_SHORT_WHY", "CONNECT_SUPPRESSED_FILE",
+             "CONNECT_SUITE_WHY"}
+# The resolved role selection of one invocation of 60-run-tests.sh, and the
+# document its declaration test reads. ROLES_SPEC is what the selection resolved
+# FROM - the --roles switch if one was given, otherwise the operator-facing
+# ISIK_ROLES, which .env.example does document - and ROLES_SOURCE records which
+# of the two it was. Setting either by hand would let a round record one scope
+# while applying another.
+internal |= {"ROLES_SPEC", "ROLES_SOURCE", "ROLES_CLI", "ROLES_FROM_CLI",
+             "ROLE_SELECTION_FILE", "SUT_CAPABILITY_FILE", "SUT_METADATA_URL"}
 # Recorded into .env.resolved by 10-resolve-versions.sh rather than authored.
 # *_IMAGE_SOURCE says whether the digest beside it is a registry digest or the
 # local ID of a side-loaded image; it is measured at pull time, never authored.

@@ -1,13 +1,13 @@
 {
- "generatedAt": "2026-11-12T07:57:33Z",
+ "generatedAt": "2026-12-03T13:39:43Z",
  "generator": "gap-analysis/build_index.py",
  "purpose": "attribution index for the developer gap analysis: step shape -> FHIR feature -> supplying FHIR package -> IRIS subsystem",
  "source": {
   "suite": "gematik1/isik-testsuite:3.0.9 (sha256:7e15822f06c2afed9f4211dfab24ca9ebaa98ca03285c1286d379429ffcdcf00), /app/src/test/resources/features",
-  "featuresRoot": "/home/azureuser/isik/vendor/upstream/features",
-  "requirements": "/home/azureuser/isik/vendor/requirements.json",
-  "packages": "/home/azureuser/isik/vendor/packages",
-  "plugins": "/home/azureuser/isik/vendor/refv-plugins",
+  "featuresRoot": "/home/azureuser/iSiK-Dockertest/vendor/upstream/features",
+  "requirements": "/home/azureuser/iSiK-Dockertest/vendor/requirements.json",
+  "packages": "/home/azureuser/iSiK-Dockertest/vendor/packages",
+  "plugins": "/home/azureuser/iSiK-Dockertest/vendor/refv-plugins",
   "tagExpressions": {
    "Stufe5": "@Stufe5 and (not @Optional)"
   }
@@ -48,6 +48,10 @@
   "AUTHORIZATION_SCOPE": {
    "signal": "a request carrying a SMART-on-FHIR access token was answered with resources outside the scope that token grants, or the SMART discovery document is absent or incomplete - the Connect module, added by test suite release 3.0.0",
    "irisLocus": "the endpoint's OAuth 2.0 configuration and the authorization it delegates to. An IRIS FHIR endpoint answers /.well-known/smart-configuration with <HSFHIRErr>NoOAuth2Handling until an OAuth 2.0 client is configured on it, so scope enforcement is a deployment property of the endpoint and not of the FHIR layer alone."
+  },
+  "AUTHORIZATION_REFUSAL_FORM": {
+   "signal": "a search carrying a SMART-on-FHIR access token whose scope does not cover the requested resource type was answered `2xx` where the scenario requires a `4xx` status. The scope was evaluated - this category is about the HTTP form the refusal takes, not about whether it took place, and it is kept apart from AUTHORIZATION_SCOPE for exactly that reason: filing it there would read as a disclosure, which this category does not claim - what the response carried is stated per case, from the traffic log, in CASE-EVIDENCE.md",
+   "irisLocus": "the search path, not the token handler. The token was accepted and its scope applied - patient-compartment filtering is governed by HS.FHIRServer.API.ConfigData's SearchFiltering, which iris/src/ISiK/OAuth.cls deliberately leaves at the value the product's own installer sets. What this category is about is whether a search that the scope admits no result for is answered as an empty result set or refused with a status, which the interactions strategy's search path decides. Both forms are offered by the suite itself: the same scenario name under a third scope asserts `FHIR search response is forbidden or contains no resources` and passes. Whether the SUT returned an empty result set or disclosed resources is not in the submitted report - a TGR step records no response body - but it is not lost either: the traffic log each case cites in the round's debug archive carries the whole response, and CASE-EVIDENCE.md quotes it per case, status, headers and body with the body's sha256. Over a bundle that carries test-report.zip alone there is no such log, and the scope probe in docs/en/07-reports.md settles it on the running endpoint instead."
   },
   "ENVIRONMENT_PREREQUISITE": {
    "signal": "the scenario's own precondition was not met by this test environment, so the case states nothing about the SUT. Established from positive evidence in the official report only - see index['prerequisiteRules']",
@@ -101,6 +105,11 @@
  ],
  "responseCodeRules": [
   {
+   "when": "the suite demanded 4xx, the SUT answered 2xx, and the request was a GET carrying a resolved Bearer token",
+   "category": "AUTHORIZATION_REFUSAL_FORM",
+   "why": "no write took place, so this cannot be a write-validation verdict. The case states that the refusal of an out-of-scope read was not signalled as a status; what was returned instead is not in the submitted report, because a TGR step records no response body, and is read out of the round's own traffic log - see the category's irisLocus"
+  },
+  {
    "when": "the suite demanded 4xx or 422 and the SUT answered 2xx",
    "category": "WRITE_VALIDATION_GAP",
    "why": "the write was accepted although the profile the suite validated against forbids the body. What the write path did validate against is not established by this case - see the category's irisLocus"
@@ -145,13 +154,21 @@
    "why": "that path is the SMART-on-FHIR authorization discovery document, which describes an authorization server. The placeholders are this run's own evidence that none was configured. The second condition is what keeps the rule from excusing a genuine discovery defect in a round that did supply tokens"
   }
  ],
+ "stepKindCensus": {
+  "suiteVersion": "3.0.9",
+  "recorded": true,
+  "versionsRecorded": [
+   "2.7.0",
+   "3.0.9"
+  ]
+ },
  "stepKinds": [
   {
    "kind": "doc-description",
    "role": "doc",
    "category": null,
    "what": "the scenario's own statement of what it tests",
-   "expectedOccurrences": 221,
+   "expectedOccurrences": 205,
    "foundOccurrences": 205
   },
   {
@@ -159,7 +176,7 @@
    "role": "doc",
    "category": null,
    "what": "the prose specification of the test data this scenario needs",
-   "expectedOccurrences": 221,
+   "expectedOccurrences": 205,
    "foundOccurrences": 205
   },
   {
@@ -167,7 +184,7 @@
    "role": "request",
    "category": null,
    "what": "a FHIR read or search over HTTP GET, with an explicit Accept format",
-   "expectedOccurrences": 849,
+   "expectedOccurrences": 710,
    "foundOccurrences": 710
   },
   {
@@ -175,7 +192,7 @@
    "role": "request",
    "category": null,
    "what": "a POSTed search (_search) with the parameters in a data table",
-   "expectedOccurrences": 41,
+   "expectedOccurrences": 49,
    "foundOccurrences": 49
   },
   {
@@ -183,7 +200,7 @@
    "role": "request",
    "category": null,
    "what": "a create, update or operation invocation with a fixture body",
-   "expectedOccurrences": 47,
+   "expectedOccurrences": 26,
    "foundOccurrences": 26
   },
   {
@@ -191,7 +208,7 @@
    "role": "request",
    "category": null,
    "what": "a bodyless request - a read, a delete, or a parameterless operation",
-   "expectedOccurrences": 20,
+   "expectedOccurrences": 32,
    "foundOccurrences": 32
   },
   {
@@ -199,7 +216,7 @@
    "role": "setup",
    "category": null,
    "what": "selects the last proxied exchange as the current response",
-   "expectedOccurrences": 74,
+   "expectedOccurrences": 62,
    "foundOccurrences": 62
   },
   {
@@ -207,7 +224,7 @@
    "role": "assert",
    "category": "CAPABILITY_STATEMENT_GAP",
    "what": "the SUT must declare this interaction on this resource type",
-   "expectedOccurrences": 171,
+   "expectedOccurrences": 189,
    "foundOccurrences": 189
   },
   {
@@ -223,7 +240,7 @@
    "role": "assert",
    "category": "MISSING_SEARCH_PARAM",
    "what": "the SUT must declare this search parameter, with this type",
-   "expectedOccurrences": 50,
+   "expectedOccurrences": 45,
    "foundOccurrences": 45
   },
   {
@@ -231,7 +248,7 @@
    "role": "assert",
    "category": "UNSUPPORTED_OPERATION",
    "what": "the SUT must declare this FHIR operation on this resource type",
-   "expectedOccurrences": 2,
+   "expectedOccurrences": 1,
    "foundOccurrences": 1
   },
   {
@@ -239,7 +256,7 @@
    "role": "assert",
    "category": "PROFILE_NONCONFORMANCE",
    "what": "the whole response must validate against this profile",
-   "expectedOccurrences": 175,
+   "expectedOccurrences": 177,
    "foundOccurrences": 177
   },
   {
@@ -247,7 +264,7 @@
    "role": "assert",
    "category": "PROFILE_NONCONFORMANCE",
    "what": "the named resource inside the response must validate against this profile",
-   "expectedOccurrences": 46,
+   "expectedOccurrences": 20,
    "foundOccurrences": 20
   },
   {
@@ -255,7 +272,7 @@
    "role": "assert",
    "category": "PROFILE_NONCONFORMANCE",
    "what": "a referenced resource must be resolvable and validate against the named ISiK profile",
-   "expectedOccurrences": 28,
+   "expectedOccurrences": 31,
    "foundOccurrences": 31
   },
   {
@@ -263,7 +280,7 @@
    "role": "assert",
    "category": "PROFILE_NONCONFORMANCE",
    "what": "a referenced resource must be resolvable and validate against the named ISiK profile",
-   "expectedOccurrences": 35,
+   "expectedOccurrences": 0,
    "foundOccurrences": 0
   },
   {
@@ -271,7 +288,7 @@
    "role": "assert",
    "category": null,
    "what": "a FHIRPath over the response must evaluate true - the suite's primary way of asserting a mustSupport element is present and correct",
-   "expectedOccurrences": 1590,
+   "expectedOccurrences": 1874,
    "foundOccurrences": 1874
   },
   {
@@ -279,7 +296,7 @@
    "role": "assert",
    "category": null,
    "what": "several FHIRPath assertions in one data table",
-   "expectedOccurrences": 38,
+   "expectedOccurrences": 0,
    "foundOccurrences": 0
   },
   {
@@ -295,7 +312,7 @@
    "role": "assert",
    "category": null,
    "what": "a regex assertion on one attribute of the raw exchange - the status code, a header, or an element value",
-   "expectedOccurrences": 233,
+   "expectedOccurrences": 222,
    "foundOccurrences": 222
   },
   {
@@ -303,7 +320,7 @@
    "role": "assert",
    "category": null,
    "what": "a regex assertion that one attribute of the raw exchange does NOT match - the suite forbidding a value rather than requiring one",
-   "expectedOccurrences": 0,
+   "expectedOccurrences": 1,
    "foundOccurrences": 1
   },
   {
@@ -311,7 +328,7 @@
    "role": "assert",
    "category": null,
    "what": "the response must contain this node",
-   "expectedOccurrences": 3,
+   "expectedOccurrences": 4,
    "foundOccurrences": 4
   },
   {
@@ -319,7 +336,7 @@
    "role": "assert",
    "category": "AUTHORIZATION_SCOPE",
    "what": "a search outside the granted scope must be refused or return nothing - it must not disclose resources, included ones included",
-   "expectedOccurrences": 0,
+   "expectedOccurrences": 3,
    "foundOccurrences": 3
   },
   {
@@ -327,7 +344,7 @@
    "role": "assert",
    "category": "RESPONSE_FORMAT",
    "what": "a read of /Type/{id} must return a resource carrying that logical id",
-   "expectedOccurrences": 108,
+   "expectedOccurrences": 132,
    "foundOccurrences": 132
   },
   {
@@ -335,7 +352,7 @@
    "role": "assert",
    "category": "SEARCH_SEMANTICS",
    "what": "the search result set must contain this resource - the assertion that a search actually found what it was supposed to",
-   "expectedOccurrences": 161,
+   "expectedOccurrences": 138,
    "foundOccurrences": 138
   },
   {
@@ -343,7 +360,7 @@
    "role": "assert",
    "category": "SEARCH_SEMANTICS",
    "what": "the search result set must NOT contain this resource - a filter that must actually filter",
-   "expectedOccurrences": 33,
+   "expectedOccurrences": 30,
    "foundOccurrences": 30
   },
   {
@@ -351,7 +368,7 @@
    "role": "assert",
    "category": "REFERENCE_INTEGRITY",
    "what": "this element's Reference must resolve to that resource",
-   "expectedOccurrences": 168,
+   "expectedOccurrences": 321,
    "foundOccurrences": 321
   },
   {
@@ -359,7 +376,7 @@
    "role": "assert",
    "category": "REFERENCE_INTEGRITY",
    "what": "every entry in the bundle must reference that resource - i.e. the search filtered by it",
-   "expectedOccurrences": 98,
+   "expectedOccurrences": 67,
    "foundOccurrences": 67
   },
   {
@@ -367,7 +384,7 @@
    "role": "assert",
    "category": "PROFILE_NONCONFORMANCE",
    "what": "ISiK's either/or requirement on the medication reason",
-   "expectedOccurrences": 2,
+   "expectedOccurrences": 0,
    "foundOccurrences": 0
   },
   {
@@ -375,7 +392,7 @@
    "role": "setup",
    "category": null,
    "what": "sets a request header for the following requests (Accept, Authorization)",
-   "expectedOccurrences": 50,
+   "expectedOccurrences": 29,
    "foundOccurrences": 29
   },
   {
@@ -583,143 +600,7 @@
   }
  ],
  "unclassifiedShapes": [],
- "shapeDrift": [
-  {
-   "kind": "doc-description",
-   "expected": 221,
-   "found": 205
-  },
-  {
-   "kind": "doc-preconditions",
-   "expected": 221,
-   "found": 205
-  },
-  {
-   "kind": "get-resource",
-   "expected": 849,
-   "found": 710
-  },
-  {
-   "kind": "search-post",
-   "expected": 41,
-   "found": 49
-  },
-  {
-   "kind": "tgr-send-body",
-   "expected": 47,
-   "found": 26
-  },
-  {
-   "kind": "tgr-send-empty",
-   "expected": 20,
-   "found": 32
-  },
-  {
-   "kind": "tgr-find-last-request",
-   "expected": 74,
-   "found": 62
-  },
-  {
-   "kind": "caps-interaction",
-   "expected": 171,
-   "found": 189
-  },
-  {
-   "kind": "caps-searchparam",
-   "expected": 50,
-   "found": 45
-  },
-  {
-   "kind": "caps-operation",
-   "expected": 2,
-   "found": 1
-  },
-  {
-   "kind": "profile-conformance",
-   "expected": 175,
-   "found": 177
-  },
-  {
-   "kind": "profile-conformance-named",
-   "expected": 46,
-   "found": 20
-  },
-  {
-   "kind": "profile-conformance-ref-v5",
-   "expected": 28,
-   "found": 31
-  },
-  {
-   "kind": "profile-conformance-ref",
-   "expected": 35,
-   "found": 0
-  },
-  {
-   "kind": "fhirpath-assert",
-   "expected": 1590,
-   "found": 1874
-  },
-  {
-   "kind": "fhirpath-assert-table",
-   "expected": 38,
-   "found": 0
-  },
-  {
-   "kind": "tgr-attribute",
-   "expected": 233,
-   "found": 222
-  },
-  {
-   "kind": "tgr-attribute-not",
-   "expected": 0,
-   "found": 1
-  },
-  {
-   "kind": "tgr-node",
-   "expected": 3,
-   "found": 4
-  },
-  {
-   "kind": "search-forbidden-or-empty",
-   "expected": 0,
-   "found": 3
-  },
-  {
-   "kind": "resource-has-id",
-   "expected": 108,
-   "found": 132
-  },
-  {
-   "kind": "bundle-contains",
-   "expected": 161,
-   "found": 138
-  },
-  {
-   "kind": "bundle-excludes",
-   "expected": 33,
-   "found": 30
-  },
-  {
-   "kind": "reference-element",
-   "expected": 168,
-   "found": 321
-  },
-  {
-   "kind": "reference-element-all",
-   "expected": 98,
-   "found": 67
-  },
-  {
-   "kind": "medication-reason",
-   "expected": 2,
-   "found": 0
-  },
-  {
-   "kind": "tgr-set-header",
-   "expected": 50,
-   "found": 29
-  }
- ],
+ "shapeDrift": [],
  "validationModules": {
   "CORE": {
    "levels": [
@@ -885,7 +766,7 @@
      "http://dvmd.de/fhir/ValueSet/kdl"
     ],
     "specUrl": "https://simplifier.net/packages/de.gematik.isik/5.1.3",
-    "configFile": "/home/azureuser/isik/vendor/refv-plugins/isik5/config.yaml"
+    "configFile": "/home/azureuser/iSiK-Dockertest/vendor/refv-plugins/isik5/config.yaml"
    }
   }
  },
@@ -895,196 +776,1148 @@
     "name": "ISiKCapabilityStatementAMTSAkteur",
     "package": "de.gematik.isik@5.1.3",
     "isikLevel": "Stufe5",
-    "file": "CapabilityStatement-ISiKCapabilityStatementAMTSAkteur.json"
+    "file": "CapabilityStatement-ISiKCapabilityStatementAMTSAkteur.json",
+    "kind": "requirements",
+    "class": "akteur",
+    "imports": [
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAMTSRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementLeistungserbringerRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementKlinischeRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerabreichungRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationInformationRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerordnungRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikamentRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementLaborMinimalRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementGesundheitsstatusRolle",
+      "expectation": "SHALL"
+     }
+    ]
    },
    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAMTSRolle": {
     "name": "ISiKCapabilityStatementAMTSRolle",
     "package": "de.gematik.isik@5.1.3",
     "isikLevel": "Stufe5",
-    "file": "CapabilityStatement-ISiKCapabilityStatementAMTSRolle.json"
+    "file": "CapabilityStatement-ISiKCapabilityStatementAMTSRolle.json",
+    "kind": "requirements",
+    "class": "rolle",
+    "imports": []
    },
    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAufbaustrukturRolle": {
     "name": "ISiKCapabilityStatementAufbaustrukturRolle",
     "package": "de.gematik.isik@5.1.3",
     "isikLevel": "Stufe5",
-    "file": "CapabilityStatement-ISiKCapabilityStatementAufbaustrukturRolle.json"
+    "file": "CapabilityStatement-ISiKCapabilityStatementAufbaustrukturRolle.json",
+    "kind": "requirements",
+    "class": "rolle",
+    "imports": []
    },
    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementBasisServerAkteur": {
     "name": "ISiK-CapabilityStatementBasisServerAkteur",
     "package": "de.gematik.isik@5.1.3",
     "isikLevel": "Stufe5",
-    "file": "CapabilityStatement-ISiKCapabilityStatementBasisServerAkteur.json"
+    "file": "CapabilityStatement-ISiKCapabilityStatementBasisServerAkteur.json",
+    "kind": "requirements",
+    "class": "akteur",
+    "imports": [
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementErweiterteStammdatenRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAufbaustrukturRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementLeistungserbringerRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementGesundheitsstatusRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementKlinischeRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementTerminologieRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVersicherungsverhaeltnisRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementCompositionKonsumentenRolle",
+      "expectation": "SHALL"
+     }
+    ]
    },
    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementCompositionKonsumentenRolle": {
     "name": "ISiKCapabilityStatementCompositionKonsumentenRolle",
     "package": "de.gematik.isik@5.1.3",
     "isikLevel": "Stufe5",
-    "file": "CapabilityStatement-ISiKCapabilityStatementCompositionKonsumentenRolle.json"
+    "file": "CapabilityStatement-ISiKCapabilityStatementCompositionKonsumentenRolle.json",
+    "kind": "requirements",
+    "class": "rolle",
+    "imports": []
    },
    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementDokumentenServerAkteur": {
     "name": "ISiKCapabilityStatementDokumentenServerAkteur",
     "package": "de.gematik.isik@5.1.3",
     "isikLevel": "Stufe5",
-    "file": "CapabilityStatement-ISiKCapabilityStatementDokumentenServerAkteur.json"
+    "file": "CapabilityStatement-ISiKCapabilityStatementDokumentenServerAkteur.json",
+    "kind": "requirements",
+    "class": "akteur",
+    "imports": [
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementDokumentenverwaltungRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMetadatenErzeugenRolle",
+      "expectation": "MAY"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMetadatenUpdateRolle",
+      "expectation": "MAY"
+     }
+    ]
    },
    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementDokumentenverwaltungRolle": {
     "name": "ISiKCapabilityStatementDokumentenverwaltungRolle",
     "package": "de.gematik.isik@5.1.3",
     "isikLevel": "Stufe5",
-    "file": "CapabilityStatement-ISiKCapabilityStatementDokumentenverwaltungRolle.json"
+    "file": "CapabilityStatement-ISiKCapabilityStatementDokumentenverwaltungRolle.json",
+    "kind": "requirements",
+    "class": "rolle",
+    "imports": []
    },
    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementErweiterteStammdatenRolle": {
     "name": "ISiKCapabilityStatementErweiterteStammdatenRolle",
     "package": "de.gematik.isik@5.1.3",
     "isikLevel": "Stufe5",
-    "file": "CapabilityStatement-ISiKCapabilityStatementErweiterteStammdatenRolle.json"
+    "file": "CapabilityStatement-ISiKCapabilityStatementErweiterteStammdatenRolle.json",
+    "kind": "requirements",
+    "class": "rolle",
+    "imports": []
    },
    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementGesundheitsstatusRolle": {
     "name": "ISiKCapabilityStatementGesundheitsstatusRolle",
     "package": "de.gematik.isik@5.1.3",
     "isikLevel": "Stufe5",
-    "file": "CapabilityStatement-ISiKCapabilityStatementGesundheitsstatusRolle.json"
+    "file": "CapabilityStatement-ISiKCapabilityStatementGesundheitsstatusRolle.json",
+    "kind": "requirements",
+    "class": "rolle",
+    "imports": []
    },
    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementKlinischeRolle": {
     "name": "ISiKCapabilityStatementKlinischeRolle",
     "package": "de.gematik.isik@5.1.3",
     "isikLevel": "Stufe5",
-    "file": "CapabilityStatement-ISiKCapabilityStatementKlinischeRolle.json"
+    "file": "CapabilityStatement-ISiKCapabilityStatementKlinischeRolle.json",
+    "kind": "requirements",
+    "class": "rolle",
+    "imports": []
    },
    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementLaborMinimalRolle": {
     "name": "ISiKCapabilityStatementLaborMinimalRolle",
     "package": "de.gematik.isik@5.1.3",
     "isikLevel": "Stufe5",
-    "file": "CapabilityStatement-ISiKCapabilityStatementLaborMinimalRolle.json"
+    "file": "CapabilityStatement-ISiKCapabilityStatementLaborMinimalRolle.json",
+    "kind": "requirements",
+    "class": "rolle",
+    "imports": []
    },
    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementLeistungserbringerRolle": {
     "name": "ISiKCapabilityStatementLeistungserbringerRolle",
     "package": "de.gematik.isik@5.1.3",
     "isikLevel": "Stufe5",
-    "file": "CapabilityStatement-ISiKCapabilityStatementLeistungserbringerRolle.json"
+    "file": "CapabilityStatement-ISiKCapabilityStatementLeistungserbringerRolle.json",
+    "kind": "requirements",
+    "class": "rolle",
+    "imports": []
    },
    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikamentRolle": {
     "name": "ISiKCapabilityStatementMedikamentRolle",
     "package": "de.gematik.isik@5.1.3",
     "isikLevel": "Stufe5",
-    "file": "CapabilityStatement-ISiKCapabilityStatementMedikamentRolle.json"
+    "file": "CapabilityStatement-ISiKCapabilityStatementMedikamentRolle.json",
+    "kind": "requirements",
+    "class": "rolle",
+    "imports": []
    },
    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationInformationAkteur": {
     "name": "ISiKCapabilityStatementMedikationInformationAkteur",
     "package": "de.gematik.isik@5.1.3",
     "isikLevel": "Stufe5",
-    "file": "CapabilityStatement-ISiKCapabilityStatementMedikationInformationAkteur.json"
+    "file": "CapabilityStatement-ISiKCapabilityStatementMedikationInformationAkteur.json",
+    "kind": "requirements",
+    "class": "akteur",
+    "imports": [
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationInformationRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementLeistungserbringerRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikamentRolle",
+      "expectation": "SHALL"
+     }
+    ]
    },
    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationInformationRolle": {
     "name": "ISiKCapabilityStatementMedikationInformationRolle",
     "package": "de.gematik.isik@5.1.3",
     "isikLevel": "Stufe5",
-    "file": "CapabilityStatement-ISiKCapabilityStatementMedikationInformationRolle.json"
+    "file": "CapabilityStatement-ISiKCapabilityStatementMedikationInformationRolle.json",
+    "kind": "requirements",
+    "class": "rolle",
+    "imports": []
    },
    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerabreichungAkteur": {
     "name": "ISiKCapabilityStatementMedikationVerabreichungMedikationsinformationAkteur",
     "package": "de.gematik.isik@5.1.3",
     "isikLevel": "Stufe5",
-    "file": "CapabilityStatement-ISiKCapabilityStatementMedikationVerabreichungAkteur.json"
+    "file": "CapabilityStatement-ISiKCapabilityStatementMedikationVerabreichungAkteur.json",
+    "kind": "requirements",
+    "class": "akteur",
+    "imports": [
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerabreichungRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementLeistungserbringerRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikamentRolle",
+      "expectation": "SHALL"
+     }
+    ]
    },
    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerabreichungRolle": {
     "name": "ISiKCapabilityStatementMedikationVerabreichungRolle",
     "package": "de.gematik.isik@5.1.3",
     "isikLevel": "Stufe5",
-    "file": "CapabilityStatement-ISiKCapabilityStatementMedikationVerabreichungRolle.json"
+    "file": "CapabilityStatement-ISiKCapabilityStatementMedikationVerabreichungRolle.json",
+    "kind": "requirements",
+    "class": "rolle",
+    "imports": []
    },
    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerordnungAkteur": {
     "name": "ISiKCapabilityStatementMedikationVerordnungAkteur",
     "package": "de.gematik.isik@5.1.3",
     "isikLevel": "Stufe5",
-    "file": "CapabilityStatement-ISiKCapabilityStatementMedikationVerordnungAkteur.json"
+    "file": "CapabilityStatement-ISiKCapabilityStatementMedikationVerordnungAkteur.json",
+    "kind": "requirements",
+    "class": "akteur",
+    "imports": [
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerordnungRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementLeistungserbringerRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikamentRolle",
+      "expectation": "SHALL"
+     }
+    ]
    },
    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerordnungRolle": {
     "name": "ISiKCapabilityStatementMedikationVerordnungRolle",
     "package": "de.gematik.isik@5.1.3",
     "isikLevel": "Stufe5",
-    "file": "CapabilityStatement-ISiKCapabilityStatementMedikationVerordnungRolle.json"
+    "file": "CapabilityStatement-ISiKCapabilityStatementMedikationVerordnungRolle.json",
+    "kind": "requirements",
+    "class": "rolle",
+    "imports": []
    },
    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMetadatenErzeugenRolle": {
     "name": "ISiKCapabilityStatementMetadatenErzeugenRolle",
     "package": "de.gematik.isik@5.1.3",
     "isikLevel": "Stufe5",
-    "file": "CapabilityStatement-ISiKCapabilityStatementMetadatenErzeugenRolle.json"
+    "file": "CapabilityStatement-ISiKCapabilityStatementMetadatenErzeugenRolle.json",
+    "kind": "requirements",
+    "class": "rolle",
+    "imports": []
    },
    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMetadatenUpdateRolle": {
     "name": "ISiKCapabilityStatementMetadatenUpdateRolle",
     "package": "de.gematik.isik@5.1.3",
     "isikLevel": "Stufe5",
-    "file": "CapabilityStatement-ISiKCapabilityStatementMetadatenUpdateRolle.json"
+    "file": "CapabilityStatement-ISiKCapabilityStatementMetadatenUpdateRolle.json",
+    "kind": "requirements",
+    "class": "rolle",
+    "imports": []
    },
    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle": {
     "name": "ISiKCapabilityStatementStammdatenRolle",
     "package": "de.gematik.isik@5.1.3",
     "isikLevel": "Stufe5",
-    "file": "CapabilityStatement-ISiKCapabilityStatementStammdatenRolle.json"
+    "file": "CapabilityStatement-ISiKCapabilityStatementStammdatenRolle.json",
+    "kind": "requirements",
+    "class": "rolle",
+    "imports": []
    },
    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementTerminRepositoryAkteur": {
     "name": "ISiKCapabilityStatementTerminRepositoryAkteur",
     "package": "de.gematik.isik@5.1.3",
     "isikLevel": "Stufe5",
-    "file": "CapabilityStatement-ISiKCapabilityStatementTerminRepositoryAkteur.json"
+    "file": "CapabilityStatement-ISiKCapabilityStatementTerminRepositoryAkteur.json",
+    "kind": "requirements",
+    "class": "akteur",
+    "imports": [
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementTerminologieRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementTerminRepositoryRolle",
+      "expectation": "SHALL"
+     }
+    ]
    },
    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementTerminRepositoryRolle": {
     "name": "ISiKCapabilityStatementTerminRepositoryRolle",
     "package": "de.gematik.isik@5.1.3",
     "isikLevel": "Stufe5",
-    "file": "CapabilityStatement-ISiKCapabilityStatementTerminRepositoryRolle.json"
+    "file": "CapabilityStatement-ISiKCapabilityStatementTerminRepositoryRolle.json",
+    "kind": "requirements",
+    "class": "rolle",
+    "imports": []
    },
    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementTerminologieRolle": {
     "name": "ISiKCapabilityISiKCapabilityStatementTerminologieRolle",
     "package": "de.gematik.isik@5.1.3",
     "isikLevel": "Stufe5",
-    "file": "CapabilityStatement-ISiKCapabilityStatementTerminologieRolle.json"
+    "file": "CapabilityStatement-ISiKCapabilityStatementTerminologieRolle.json",
+    "kind": "requirements",
+    "class": "rolle",
+    "imports": []
    },
    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVersicherungsverhaeltnisRolle": {
     "name": "ISiKCapabilityStatementVersicherungsverhaeltnisRolle",
     "package": "de.gematik.isik@5.1.3",
     "isikLevel": "Stufe5",
-    "file": "CapabilityStatement-ISiKCapabilityStatementVersicherungsverhaeltnisRolle.json"
+    "file": "CapabilityStatement-ISiKCapabilityStatementVersicherungsverhaeltnisRolle.json",
+    "kind": "requirements",
+    "class": "rolle",
+    "imports": []
    },
    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur": {
     "name": "ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur",
     "package": "de.gematik.isik@5.1.3",
     "isikLevel": "Stufe5",
-    "file": "CapabilityStatement-ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur.json"
+    "file": "CapabilityStatement-ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur.json",
+    "kind": "requirements",
+    "class": "akteur",
+    "imports": [
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementLaborMinimalRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceRolle",
+      "expectation": "SHALL"
+     }
+    ]
    },
    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedRolle": {
     "name": "ISiKCapabilityStatementVitalSignICUSourceExtendedRolle",
     "package": "de.gematik.isik@5.1.3",
     "isikLevel": "Stufe5",
-    "file": "CapabilityStatement-ISiKCapabilityStatementVitalSignICUSourceExtendedRolle.json"
+    "file": "CapabilityStatement-ISiKCapabilityStatementVitalSignICUSourceExtendedRolle.json",
+    "kind": "requirements",
+    "class": "rolle",
+    "imports": []
    },
    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur": {
     "name": "ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur",
     "package": "de.gematik.isik@5.1.3",
     "isikLevel": "Stufe5",
-    "file": "CapabilityStatement-ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur.json"
+    "file": "CapabilityStatement-ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur.json",
+    "kind": "requirements",
+    "class": "akteur",
+    "imports": [
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementLaborMinimalRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceRolle",
+      "expectation": "SHALL"
+     }
+    ]
    },
    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalRolle": {
     "name": "ISiKCapabilityStatementVitalSignICUSourceMinimalRolle",
     "package": "de.gematik.isik@5.1.3",
     "isikLevel": "Stufe5",
-    "file": "CapabilityStatement-ISiKCapabilityStatementVitalSignICUSourceMinimalRolle.json"
+    "file": "CapabilityStatement-ISiKCapabilityStatementVitalSignICUSourceMinimalRolle.json",
+    "kind": "requirements",
+    "class": "rolle",
+    "imports": []
    },
    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceAkteur": {
     "name": "ISiKCapabilityStatementVitalSignStandardSourceAkteur",
     "package": "de.gematik.isik@5.1.3",
     "isikLevel": "Stufe5",
-    "file": "CapabilityStatement-ISiKCapabilityStatementVitalSignStandardSourceAkteur.json"
+    "file": "CapabilityStatement-ISiKCapabilityStatementVitalSignStandardSourceAkteur.json",
+    "kind": "requirements",
+    "class": "akteur",
+    "imports": [
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle",
+      "expectation": "SHALL"
+     },
+     {
+      "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementLaborMinimalRolle",
+      "expectation": "SHALL"
+     }
+    ]
    },
    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceRolle": {
     "name": "ISiKCapabilityStatementVitalSignStandardSource Rolle",
     "package": "de.gematik.isik@5.1.3",
     "isikLevel": "Stufe5",
-    "file": "CapabilityStatement-ISiKCapabilityStatementVitalSignStandardSourceRolle.json"
+    "file": "CapabilityStatement-ISiKCapabilityStatementVitalSignStandardSourceRolle.json",
+    "kind": "requirements",
+    "class": "rolle",
+    "imports": []
    }
   },
+  "roleGraph": {
+   "akteure": {
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAMTSAkteur": {
+     "name": "ISiKCapabilityStatementAMTSAkteur",
+     "package": "de.gematik.isik@5.1.3",
+     "rollen": [
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAMTSRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementLeistungserbringerRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementKlinischeRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerabreichungRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationInformationRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerordnungRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikamentRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementLaborMinimalRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementGesundheitsstatusRolle",
+       "expectation": "SHALL"
+      }
+     ]
+    },
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementBasisServerAkteur": {
+     "name": "ISiK-CapabilityStatementBasisServerAkteur",
+     "package": "de.gematik.isik@5.1.3",
+     "rollen": [
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementErweiterteStammdatenRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAufbaustrukturRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementLeistungserbringerRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementGesundheitsstatusRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementKlinischeRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementTerminologieRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVersicherungsverhaeltnisRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementCompositionKonsumentenRolle",
+       "expectation": "SHALL"
+      }
+     ]
+    },
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementDokumentenServerAkteur": {
+     "name": "ISiKCapabilityStatementDokumentenServerAkteur",
+     "package": "de.gematik.isik@5.1.3",
+     "rollen": [
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementDokumentenverwaltungRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMetadatenErzeugenRolle",
+       "expectation": "MAY"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMetadatenUpdateRolle",
+       "expectation": "MAY"
+      }
+     ]
+    },
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationInformationAkteur": {
+     "name": "ISiKCapabilityStatementMedikationInformationAkteur",
+     "package": "de.gematik.isik@5.1.3",
+     "rollen": [
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationInformationRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementLeistungserbringerRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikamentRolle",
+       "expectation": "SHALL"
+      }
+     ]
+    },
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerabreichungAkteur": {
+     "name": "ISiKCapabilityStatementMedikationVerabreichungMedikationsinformationAkteur",
+     "package": "de.gematik.isik@5.1.3",
+     "rollen": [
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerabreichungRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementLeistungserbringerRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikamentRolle",
+       "expectation": "SHALL"
+      }
+     ]
+    },
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerordnungAkteur": {
+     "name": "ISiKCapabilityStatementMedikationVerordnungAkteur",
+     "package": "de.gematik.isik@5.1.3",
+     "rollen": [
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerordnungRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementLeistungserbringerRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikamentRolle",
+       "expectation": "SHALL"
+      }
+     ]
+    },
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementTerminRepositoryAkteur": {
+     "name": "ISiKCapabilityStatementTerminRepositoryAkteur",
+     "package": "de.gematik.isik@5.1.3",
+     "rollen": [
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementTerminologieRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementTerminRepositoryRolle",
+       "expectation": "SHALL"
+      }
+     ]
+    },
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur": {
+     "name": "ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur",
+     "package": "de.gematik.isik@5.1.3",
+     "rollen": [
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementLaborMinimalRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceRolle",
+       "expectation": "SHALL"
+      }
+     ]
+    },
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur": {
+     "name": "ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur",
+     "package": "de.gematik.isik@5.1.3",
+     "rollen": [
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementLaborMinimalRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceRolle",
+       "expectation": "SHALL"
+      }
+     ]
+    },
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceAkteur": {
+     "name": "ISiKCapabilityStatementVitalSignStandardSourceAkteur",
+     "package": "de.gematik.isik@5.1.3",
+     "rollen": [
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle",
+       "expectation": "SHALL"
+      },
+      {
+       "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementLaborMinimalRolle",
+       "expectation": "SHALL"
+      }
+     ]
+    }
+   },
+   "rollen": {
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAMTSRolle": {
+     "name": "ISiKCapabilityStatementAMTSRolle",
+     "importedBy": [
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAMTSAkteur",
+       "expectation": "SHALL"
+      }
+     ],
+     "dangling": false
+    },
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAufbaustrukturRolle": {
+     "name": "ISiKCapabilityStatementAufbaustrukturRolle",
+     "importedBy": [
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementBasisServerAkteur",
+       "expectation": "SHALL"
+      }
+     ],
+     "dangling": false
+    },
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementCompositionKonsumentenRolle": {
+     "name": "ISiKCapabilityStatementCompositionKonsumentenRolle",
+     "importedBy": [
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementBasisServerAkteur",
+       "expectation": "SHALL"
+      }
+     ],
+     "dangling": false
+    },
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementDokumentenverwaltungRolle": {
+     "name": "ISiKCapabilityStatementDokumentenverwaltungRolle",
+     "importedBy": [
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementDokumentenServerAkteur",
+       "expectation": "SHALL"
+      }
+     ],
+     "dangling": false
+    },
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementErweiterteStammdatenRolle": {
+     "name": "ISiKCapabilityStatementErweiterteStammdatenRolle",
+     "importedBy": [
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementBasisServerAkteur",
+       "expectation": "SHALL"
+      }
+     ],
+     "dangling": false
+    },
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementGesundheitsstatusRolle": {
+     "name": "ISiKCapabilityStatementGesundheitsstatusRolle",
+     "importedBy": [
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAMTSAkteur",
+       "expectation": "SHALL"
+      },
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementBasisServerAkteur",
+       "expectation": "SHALL"
+      }
+     ],
+     "dangling": false
+    },
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementKlinischeRolle": {
+     "name": "ISiKCapabilityStatementKlinischeRolle",
+     "importedBy": [
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAMTSAkteur",
+       "expectation": "SHALL"
+      },
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementBasisServerAkteur",
+       "expectation": "SHALL"
+      }
+     ],
+     "dangling": false
+    },
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementLaborMinimalRolle": {
+     "name": "ISiKCapabilityStatementLaborMinimalRolle",
+     "importedBy": [
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAMTSAkteur",
+       "expectation": "SHALL"
+      },
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur",
+       "expectation": "SHALL"
+      },
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur",
+       "expectation": "SHALL"
+      },
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceAkteur",
+       "expectation": "SHALL"
+      }
+     ],
+     "dangling": false
+    },
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementLeistungserbringerRolle": {
+     "name": "ISiKCapabilityStatementLeistungserbringerRolle",
+     "importedBy": [
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAMTSAkteur",
+       "expectation": "SHALL"
+      },
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementBasisServerAkteur",
+       "expectation": "SHALL"
+      },
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationInformationAkteur",
+       "expectation": "SHALL"
+      },
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerabreichungAkteur",
+       "expectation": "SHALL"
+      },
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerordnungAkteur",
+       "expectation": "SHALL"
+      }
+     ],
+     "dangling": false
+    },
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikamentRolle": {
+     "name": "ISiKCapabilityStatementMedikamentRolle",
+     "importedBy": [
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAMTSAkteur",
+       "expectation": "SHALL"
+      },
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationInformationAkteur",
+       "expectation": "SHALL"
+      },
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerabreichungAkteur",
+       "expectation": "SHALL"
+      },
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerordnungAkteur",
+       "expectation": "SHALL"
+      }
+     ],
+     "dangling": false
+    },
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationInformationRolle": {
+     "name": "ISiKCapabilityStatementMedikationInformationRolle",
+     "importedBy": [
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAMTSAkteur",
+       "expectation": "SHALL"
+      },
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationInformationAkteur",
+       "expectation": "SHALL"
+      }
+     ],
+     "dangling": false
+    },
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerabreichungRolle": {
+     "name": "ISiKCapabilityStatementMedikationVerabreichungRolle",
+     "importedBy": [
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAMTSAkteur",
+       "expectation": "SHALL"
+      },
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerabreichungAkteur",
+       "expectation": "SHALL"
+      }
+     ],
+     "dangling": false
+    },
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerordnungRolle": {
+     "name": "ISiKCapabilityStatementMedikationVerordnungRolle",
+     "importedBy": [
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAMTSAkteur",
+       "expectation": "SHALL"
+      },
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerordnungAkteur",
+       "expectation": "SHALL"
+      }
+     ],
+     "dangling": false
+    },
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMetadatenErzeugenRolle": {
+     "name": "ISiKCapabilityStatementMetadatenErzeugenRolle",
+     "importedBy": [
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementDokumentenServerAkteur",
+       "expectation": "MAY"
+      }
+     ],
+     "dangling": false
+    },
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMetadatenUpdateRolle": {
+     "name": "ISiKCapabilityStatementMetadatenUpdateRolle",
+     "importedBy": [
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementDokumentenServerAkteur",
+       "expectation": "MAY"
+      }
+     ],
+     "dangling": false
+    },
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle": {
+     "name": "ISiKCapabilityStatementStammdatenRolle",
+     "importedBy": [
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAMTSAkteur",
+       "expectation": "SHALL"
+      },
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementBasisServerAkteur",
+       "expectation": "SHALL"
+      },
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementDokumentenServerAkteur",
+       "expectation": "SHALL"
+      },
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationInformationAkteur",
+       "expectation": "SHALL"
+      },
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerabreichungAkteur",
+       "expectation": "SHALL"
+      },
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerordnungAkteur",
+       "expectation": "SHALL"
+      },
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementTerminRepositoryAkteur",
+       "expectation": "SHALL"
+      },
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur",
+       "expectation": "SHALL"
+      },
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur",
+       "expectation": "SHALL"
+      },
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceAkteur",
+       "expectation": "SHALL"
+      }
+     ],
+     "dangling": false
+    },
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementTerminRepositoryRolle": {
+     "name": "ISiKCapabilityStatementTerminRepositoryRolle",
+     "importedBy": [
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementTerminRepositoryAkteur",
+       "expectation": "SHALL"
+      }
+     ],
+     "dangling": false
+    },
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementTerminologieRolle": {
+     "name": "ISiKCapabilityISiKCapabilityStatementTerminologieRolle",
+     "importedBy": [
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementBasisServerAkteur",
+       "expectation": "SHALL"
+      },
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementTerminRepositoryAkteur",
+       "expectation": "SHALL"
+      }
+     ],
+     "dangling": false
+    },
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVersicherungsverhaeltnisRolle": {
+     "name": "ISiKCapabilityStatementVersicherungsverhaeltnisRolle",
+     "importedBy": [
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementBasisServerAkteur",
+       "expectation": "SHALL"
+      }
+     ],
+     "dangling": false
+    },
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedRolle": {
+     "name": "ISiKCapabilityStatementVitalSignICUSourceExtendedRolle",
+     "importedBy": [
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur",
+       "expectation": "SHALL"
+      }
+     ],
+     "dangling": false
+    },
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalRolle": {
+     "name": "ISiKCapabilityStatementVitalSignICUSourceMinimalRolle",
+     "importedBy": [
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur",
+       "expectation": "SHALL"
+      },
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur",
+       "expectation": "SHALL"
+      }
+     ],
+     "dangling": false
+    },
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceRolle": {
+     "name": "ISiKCapabilityStatementVitalSignStandardSource Rolle",
+     "importedBy": [
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur",
+       "expectation": "SHALL"
+      },
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur",
+       "expectation": "SHALL"
+      },
+      {
+       "akteur": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceAkteur",
+       "expectation": "SHALL"
+      }
+     ],
+     "dangling": false
+    }
+   },
+   "rollenUnreferenced": [],
+   "featuresWithoutRole": [
+    "Stufe5/Connect/Patient-Read-Scope.feature",
+    "Stufe5/Connect/Patient-Wildcard-Read-Scope.feature",
+    "Stufe5/Connect/Smart-Capabilities.feature",
+    "Stufe5/Connect/System-Read-Scope.feature",
+    "Stufe5/Connect/System-Wildcard-Scope.feature",
+    "Stufe5/Connect/User-Read-Scope.feature",
+    "Stufe5/Connect/User-Wildcard-Read-Scope.feature",
+    "Stufe5/Labor/Observation-Read-CRP.feature",
+    "Stufe5/Labor/Observation-Read-GFR.feature",
+    "Stufe5/Labor/Observation-Read-Hb.feature",
+    "Stufe5/Labor/Observation-Read-PCT.feature",
+    "Stufe5/Labor/Observation-Read-Serumkreatinin.feature",
+    "Stufe5/Labor/Observation-Read-TSH.feature",
+    "Stufe5/Labor/Observation-Read-Thrombozyten.feature",
+    "Stufe5/Labor/Observation-Read-Troponin.feature"
+   ]
+  },
   "interactions": {
+   "*|transaction": [
+    {
+     "capabilityStatement": "ISiKCapabilityStatementAMTSRolle",
+     "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAMTSRolle",
+     "expectation": "SHALL",
+     "package": "de.gematik.isik@5.1.3",
+     "isikLevel": "Stufe5"
+    },
+    {
+     "capabilityStatement": "ISiKCapabilityStatementMedikationInformationRolle",
+     "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationInformationRolle",
+     "expectation": "SHALL",
+     "package": "de.gematik.isik@5.1.3",
+     "isikLevel": "Stufe5"
+    },
+    {
+     "capabilityStatement": "ISiKCapabilityStatementMedikationVerabreichungRolle",
+     "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerabreichungRolle",
+     "expectation": "SHALL",
+     "package": "de.gematik.isik@5.1.3",
+     "isikLevel": "Stufe5"
+    },
+    {
+     "capabilityStatement": "ISiKCapabilityStatementMedikationVerordnungRolle",
+     "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerordnungRolle",
+     "expectation": "SHALL",
+     "package": "de.gematik.isik@5.1.3",
+     "isikLevel": "Stufe5"
+    }
+   ],
    "RiskAssessment|create": [
     {
      "capabilityStatement": "ISiKCapabilityStatementAMTSRolle",
@@ -5129,6 +5962,19 @@
      "isikLevel": "Stufe5",
      "definition": "https://gematik.de/fhir/isik/OperationDefinition/AppointmentBook",
      "scope": "resource"
+    }
+   ]
+  },
+  "documents": {
+   "consumer|https://gematik.de/fhir/isik/StructureDefinition/ISiKBerichtBundle": [
+    {
+     "capabilityStatement": "ISiKCapabilityStatementCompositionKonsumentenRolle",
+     "canonical": "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementCompositionKonsumentenRolle",
+     "expectation": "SHALL",
+     "package": "de.gematik.isik@5.1.3",
+     "isikLevel": "Stufe5",
+     "profile": "https://gematik.de/fhir/isik/StructureDefinition/ISiKBerichtBundle",
+     "mode": "consumer"
     }
    ]
   },
@@ -60552,7 +61398,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVersicherungsverhaeltnisRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Account-Search.feature": {
    "level": "Stufe5",
@@ -61140,7 +61990,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVersicherungsverhaeltnisRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/AllergyIntolerance-Read.feature": {
    "level": "Stufe5",
@@ -61620,7 +62474,12 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementGesundheitsstatusRolle",
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAMTSRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/AllergyIntolerance-Search.feature": {
    "level": "Stufe5",
@@ -62323,7 +63182,12 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementGesundheitsstatusRolle",
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAMTSRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Binary-Read.feature": {
    "level": "Stufe5",
@@ -62609,7 +63473,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementDokumentenverwaltungRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/CodeSystem-Read.feature": {
    "level": "Stufe5",
@@ -62883,7 +63751,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementTerminologieRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/CodeSystem-Search.feature": {
    "level": "Stufe5",
@@ -63311,7 +64183,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementTerminologieRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Composition-Post.feature": {
    "level": "Stufe5",
@@ -63545,7 +64421,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementCompositionKonsumentenRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Condition-Read-Active.feature": {
    "level": "Stufe5",
@@ -63965,7 +64845,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementKlinischeRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Condition-Read-Resolved.feature": {
    "level": "Stufe5",
@@ -64354,7 +65238,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementKlinischeRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Condition-Search.feature": {
    "level": "Stufe5",
@@ -65439,7 +66327,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementKlinischeRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Coverage-Read-Private.feature": {
    "level": "Stufe5",
@@ -65690,7 +66582,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVersicherungsverhaeltnisRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Coverage-Read-Statutory.feature": {
    "level": "Stufe5",
@@ -66005,7 +66901,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVersicherungsverhaeltnisRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Coverage-Search-Private.feature": {
    "level": "Stufe5",
@@ -66715,7 +67615,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVersicherungsverhaeltnisRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Coverage-Search-Statutory.feature": {
    "level": "Stufe5",
@@ -67378,7 +68282,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVersicherungsverhaeltnisRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Encounter-Read-Finished.feature": {
    "level": "Stufe5",
@@ -67769,7 +68677,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Encounter-Read-In-Progress.feature": {
    "level": "Stufe5",
@@ -68106,7 +69018,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Encounter-Read-Planned.feature": {
    "level": "Stufe5",
@@ -68476,7 +69392,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Encounter-Search-Extended.feature": {
    "level": "Stufe5",
@@ -68825,7 +69745,12 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementErweiterteStammdatenRolle",
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementLeistungserbringerRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Encounter-Search.feature": {
    "level": "Stufe5",
@@ -70944,7 +71869,12 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle",
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementLeistungserbringerRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Location-Bed-Placement-Read.feature": {
    "level": "Stufe5",
@@ -71147,7 +72077,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAufbaustrukturRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Location-Read.feature": {
    "level": "Stufe5",
@@ -71495,7 +72429,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAufbaustrukturRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Location-Room-Read.feature": {
    "level": "Stufe5",
@@ -71698,7 +72636,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAufbaustrukturRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Location-Search.feature": {
    "level": "Stufe5",
@@ -72580,7 +73522,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAufbaustrukturRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Observation-Alcohol-Abuse-Read.feature": {
    "level": "Stufe5",
@@ -72889,7 +73835,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementGesundheitsstatusRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Observation-Breastfeeding-Read.feature": {
    "level": "Stufe5",
@@ -73201,7 +74151,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementGesundheitsstatusRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Observation-Expected-Pregnancy-Delivery-Date-Read.feature": {
    "level": "Stufe5",
@@ -73490,7 +74444,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementGesundheitsstatusRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Observation-Pregnancy-Status-Read.feature": {
    "level": "Stufe5",
@@ -73803,7 +74761,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementGesundheitsstatusRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Observation-Smoking-Status-Read.feature": {
    "level": "Stufe5",
@@ -74115,7 +75077,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementGesundheitsstatusRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Observation-Statuses-Search.feature": {
    "level": "Stufe5",
@@ -75050,7 +76016,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementGesundheitsstatusRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Organization-Read.feature": {
    "level": "Stufe5",
@@ -75440,7 +76410,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAufbaustrukturRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Organization-Search.feature": {
    "level": "Stufe5",
@@ -76337,7 +77311,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAufbaustrukturRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Patient-Delete-Cancellation.feature": {
    "level": "Stufe5",
@@ -76502,7 +77480,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Patient-Read-Extended.feature": {
    "level": "Stufe5",
@@ -76767,7 +77749,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementErweiterteStammdatenRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Patient-Read.feature": {
    "level": "Stufe5",
@@ -77109,7 +78095,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Patient-Search-Extended.feature": {
    "level": "Stufe5",
@@ -77834,7 +78824,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementErweiterteStammdatenRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Patient-Search.feature": {
    "level": "Stufe5",
@@ -78669,7 +79663,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Patient-Update-Cancellation.feature": {
    "level": "Stufe5",
@@ -78852,7 +79850,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Practitioner-Read.feature": {
    "level": "Stufe5",
@@ -79143,7 +80145,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementLeistungserbringerRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Practitioner-Search.feature": {
    "level": "Stufe5",
@@ -80155,7 +81161,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementLeistungserbringerRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Procedure-Read.feature": {
    "level": "Stufe5",
@@ -80477,7 +81487,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementKlinischeRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/Procedure-Search.feature": {
    "level": "Stufe5",
@@ -81434,7 +82448,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementKlinischeRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/RelatedPerson-Read.feature": {
    "level": "Stufe5",
@@ -81695,7 +82713,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVersicherungsverhaeltnisRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/RelatedPerson-Search.feature": {
    "level": "Stufe5",
@@ -82522,7 +83544,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVersicherungsverhaeltnisRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/ValueSet-Read.feature": {
    "level": "Stufe5",
@@ -82831,7 +83857,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementTerminologieRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Basis/ValueSet-Search.feature": {
    "level": "Stufe5",
@@ -83461,7 +84491,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementTerminologieRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Connect/Patient-Read-Scope.feature": {
    "level": "Stufe5",
@@ -83846,7 +84880,9 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [],
+   "akteure": []
   },
   "Stufe5/Connect/Patient-Wildcard-Read-Scope.feature": {
    "level": "Stufe5",
@@ -84210,7 +85246,9 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [],
+   "akteure": []
   },
   "Stufe5/Connect/Smart-Capabilities.feature": {
    "level": "Stufe5",
@@ -84481,7 +85519,9 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [],
+   "akteure": []
   },
   "Stufe5/Connect/System-Read-Scope.feature": {
    "level": "Stufe5",
@@ -84789,7 +85829,9 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [],
+   "akteure": []
   },
   "Stufe5/Connect/System-Wildcard-Scope.feature": {
    "level": "Stufe5",
@@ -85054,7 +86096,9 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [],
+   "akteure": []
   },
   "Stufe5/Connect/User-Read-Scope.feature": {
    "level": "Stufe5",
@@ -85359,7 +86403,9 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [],
+   "akteure": []
   },
   "Stufe5/Connect/User-Wildcard-Read-Scope.feature": {
    "level": "Stufe5",
@@ -85685,7 +86731,9 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [],
+   "akteure": []
   },
   "Stufe5/Dokumentenaustausch/DocumentReference-Post.feature": {
    "level": "Stufe5",
@@ -86236,7 +87284,12 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementDokumentenverwaltungRolle",
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMetadatenErzeugenRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Dokumentenaustausch/DocumentReference-Read.feature": {
    "level": "Stufe5",
@@ -86811,7 +87864,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementDokumentenverwaltungRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Dokumentenaustausch/DocumentReference-Search.feature": {
    "level": "Stufe5",
@@ -87739,7 +88796,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementDokumentenverwaltungRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Dokumentenaustausch/DocumentReference-UpdateMetadata.feature": {
    "level": "Stufe5",
@@ -88042,7 +89103,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMetadatenUpdateRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/ICU/VitalSignExtended/Observation-Read-Ext-CardiacOutput.feature": {
    "level": "Stufe5",
@@ -88488,6 +89553,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignExtended/Observation-Read-Ext-CentralVenousPressure.feature": {
@@ -88954,6 +90025,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignExtended/Observation-Read-Ext-IntracranialPressure.feature": {
@@ -89420,6 +90497,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignExtended/Observation-Read-Ext-LeftAtrialPressure.feature": {
@@ -90078,6 +91161,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignExtended/Observation-Read-Ext-LeftVentricularCardiacIndex.feature": {
@@ -90544,6 +91633,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignExtended/Observation-Read-Ext-LeftVentricularCardiacIndexThermodilution.feature": {
@@ -90953,6 +92048,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignExtended/Observation-Read-Ext-LeftVentricularCardiacOutputThermodilution.feature": {
@@ -91362,6 +92463,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignExtended/Observation-Read-Ext-LeftVentricularPressure.feature": {
@@ -92001,6 +93108,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignExtended/Observation-Read-Ext-LeftVentricularStrokeVolume.feature": {
@@ -92467,6 +93580,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignExtended/Observation-Read-Ext-LeftVentricularStrokeVolumeByThermodilution.feature": {
@@ -92876,6 +93995,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignExtended/Observation-Read-Ext-LeftVentricularStrokeVolumeIndex.feature": {
@@ -93322,6 +94447,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignExtended/Observation-Read-Ext-LeftVentricularStrokeVolumeIndexByThermodilution.feature": {
@@ -93731,6 +94862,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignExtended/Observation-Read-Ext-O2SaturationPostductal.feature": {
@@ -94157,6 +95294,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignExtended/Observation-Read-Ext-O2SaturationPreductal.feature": {
@@ -94583,6 +95726,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignExtended/Observation-Read-Ext-PulmonaryArterialPressure.feature": {
@@ -95304,6 +96453,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignExtended/Observation-Read-Ext-PulmonaryArterialWedgePressure.feature": {
@@ -95770,6 +96925,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignExtended/Observation-Read-Ext-PulmonaryVascularResistanceIndex.feature": {
@@ -96216,6 +97377,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignExtended/Observation-Read-Ext-RightAtrialPressure.feature": {
@@ -96895,6 +98062,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignExtended/Observation-Read-Ext-RightVentricularPressure.feature": {
@@ -97575,6 +98748,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignExtended/Observation-Read-Ext-SystemicVascularResistanceIndex.feature": {
@@ -98021,6 +99200,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignExtended/Observation-Read-Ext-Temperature-Airways.feature": {
@@ -98487,6 +99672,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignExtended/Observation-Read-Ext-Temperature-Blood.feature": {
@@ -98973,6 +100164,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignExtended/Observation-Read-Ext-Temperature-CervicalSpine.feature": {
@@ -99422,6 +100619,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignExtended/Observation-Read-Ext-Temperature-Chest.feature": {
@@ -99871,6 +101074,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignExtended/Observation-Read-Ext-Temperature-Esophagus.feature": {
@@ -100377,6 +101586,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignExtended/Observation-Read-Ext-Temperature-LumbarSpine.feature": {
@@ -100826,6 +102041,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignExtended/Observation-Read-Ext-Temperature-Myocardium.feature": {
@@ -101292,6 +102513,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignExtended/Observation-Read-Ext-Temperature-Nasopharynx.feature": {
@@ -101778,6 +103005,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignExtended/Observation-Read-Ext-Temperature-ThoracicSpine.feature": {
@@ -102227,6 +103460,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceExtendedAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Encounter-Read-Finished.feature": {
@@ -102619,6 +103858,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Encounter-Read-In-Progress.feature": {
@@ -102957,6 +104202,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Encounter-Read-Planned.feature": {
@@ -103328,6 +104579,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Encounter-Search.feature": {
@@ -105448,6 +106705,13 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle",
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementLeistungserbringerRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Observation-Read-Arterial-Blood-Pressure.feature": {
@@ -105905,6 +107169,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Observation-Read-Arterial-Oxygen-Saturation.feature": {
@@ -106417,6 +107687,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Observation-Read-Body-Height-Percentile-Age-dependent.feature": {
@@ -106833,6 +108109,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Observation-Read-Body-Height.feature": {
@@ -107140,6 +108422,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Observation-Read-Body-Temperature.feature": {
@@ -107447,6 +108735,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Observation-Read-Body-Weight-Percentile-Age-dependent.feature": {
@@ -107866,6 +109160,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Observation-Read-Body-Weight.feature": {
@@ -108173,6 +109473,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Observation-Read-EKG.feature": {
@@ -108646,6 +109952,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Observation-Read-GCS.feature": {
@@ -109029,6 +110341,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Observation-Read-Head-Circumference.feature": {
@@ -109336,6 +110654,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Observation-Read-Heart-Rate.feature": {
@@ -109716,6 +111040,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Observation-Read-Pulse.feature": {
@@ -110132,6 +111462,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Observation-Read-Respiratory-Rate.feature": {
@@ -110525,6 +111861,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Observation-Read-SpO2-Pulse-oximetry.feature": {
@@ -110961,6 +112303,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Observation-Read-Temperature-Armpit.feature": {
@@ -111437,6 +112785,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Observation-Read-Temperature-Bladder.feature": {
@@ -111896,6 +113250,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Observation-Read-Temperature-Core.feature": {
@@ -112349,6 +113709,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Observation-Read-Temperature-Eardrum.feature": {
@@ -112825,6 +114191,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Observation-Read-Temperature-Forehead.feature": {
@@ -113244,6 +114616,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Observation-Read-Temperature-Groin.feature": {
@@ -113703,6 +115081,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Observation-Read-Temperature-Joint.feature": {
@@ -114102,6 +115486,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Observation-Read-Temperature-Nasal.feature": {
@@ -114518,6 +115908,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Observation-Read-Temperature-Orale.feature": {
@@ -114954,6 +116350,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Observation-Read-Temperature-Rectal.feature": {
@@ -115390,6 +116792,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Observation-Read-Temperature-Vaginal.feature": {
@@ -115789,6 +117197,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Observation-Search.feature": {
@@ -117030,6 +118444,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Patient-Delete-Cancellation.feature": {
@@ -117196,6 +118616,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Patient-Read.feature": {
@@ -117539,6 +118965,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Patient-Search.feature": {
@@ -118375,6 +119807,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/ICU/VitalSignMinimal/Patient-Update-Cancellation.feature": {
@@ -118559,6 +119997,12 @@
       }
      ]
     }
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle"
+   ],
+   "akteure": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignICUSourceMinimalAkteur"
    ]
   },
   "Stufe5/Labor/Observation-Read-CRP.feature": {
@@ -118986,7 +120430,9 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [],
+   "akteure": []
   },
   "Stufe5/Labor/Observation-Read-GFR.feature": {
    "level": "Stufe5",
@@ -119396,7 +120842,9 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [],
+   "akteure": []
   },
   "Stufe5/Labor/Observation-Read-Hb.feature": {
    "level": "Stufe5",
@@ -119826,7 +121274,9 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [],
+   "akteure": []
   },
   "Stufe5/Labor/Observation-Read-PCT.feature": {
    "level": "Stufe5",
@@ -120253,7 +121703,9 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [],
+   "akteure": []
   },
   "Stufe5/Labor/Observation-Read-Serumkreatinin.feature": {
    "level": "Stufe5",
@@ -120683,7 +122135,9 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [],
+   "akteure": []
   },
   "Stufe5/Labor/Observation-Read-TSH.feature": {
    "level": "Stufe5",
@@ -121110,7 +122564,9 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [],
+   "akteure": []
   },
   "Stufe5/Labor/Observation-Read-Thrombozyten.feature": {
    "level": "Stufe5",
@@ -121537,7 +122993,9 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [],
+   "akteure": []
   },
   "Stufe5/Labor/Observation-Read-Troponin.feature": {
    "level": "Stufe5",
@@ -121964,7 +123422,9 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [],
+   "akteure": []
   },
   "Stufe5/Labor/Observation-Search.feature": {
    "level": "Stufe5",
@@ -123196,7 +124656,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementLaborMinimalRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/AllergyIntolerance-Read.feature": {
    "level": "Stufe5",
@@ -123676,7 +125140,12 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementGesundheitsstatusRolle",
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAMTSRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/AllergyIntolerance-Search.feature": {
    "level": "Stufe5",
@@ -124379,7 +125848,12 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementGesundheitsstatusRolle",
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAMTSRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/Condition-Search.feature": {
    "level": "Stufe5",
@@ -125235,7 +126709,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementKlinischeRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/Encounter-Search.feature": {
    "level": "Stufe5",
@@ -125561,7 +127039,12 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle",
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementLeistungserbringerRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/List-Create.feature": {
    "level": "Stufe5",
@@ -125838,7 +127321,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationInformationRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/List-Read.feature": {
    "level": "Stufe5",
@@ -126167,7 +127654,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationInformationRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/List-Search.feature": {
    "level": "Stufe5",
@@ -127074,7 +128565,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationInformationRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/List-Update.feature": {
    "level": "Stufe5",
@@ -127314,7 +128809,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationInformationRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/Medication-Create.feature": {
    "level": "Stufe5",
@@ -127591,7 +129090,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikamentRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/Medication-Read-Extended.feature": {
    "level": "Stufe5",
@@ -127788,7 +129291,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikamentRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/Medication-Read.feature": {
    "level": "Stufe5",
@@ -128049,7 +129556,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikamentRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/Medication-Search.feature": {
    "level": "Stufe5",
@@ -129014,7 +130525,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikamentRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/Medication-Update.feature": {
    "level": "Stufe5",
@@ -129231,7 +130746,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikamentRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/MedicationAdministration-Create.feature": {
    "level": "Stufe5",
@@ -129476,7 +130995,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerabreichungRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/MedicationAdministration-Read-Extended.feature": {
    "level": "Stufe5",
@@ -129720,7 +131243,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerabreichungRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/MedicationAdministration-Read-Rate.feature": {
    "level": "Stufe5",
@@ -129923,7 +131450,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerabreichungRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/MedicationAdministration-Read-Request.feature": {
    "level": "Stufe5",
@@ -130017,7 +131548,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerabreichungRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/MedicationAdministration-Read.feature": {
    "level": "Stufe5",
@@ -130476,7 +132011,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerabreichungRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/MedicationAdministration-Search.feature": {
    "level": "Stufe5",
@@ -131653,7 +133192,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerabreichungRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/MedicationAdministration-Update.feature": {
    "level": "Stufe5",
@@ -131887,7 +133430,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerabreichungRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/MedicationRequest-Create.feature": {
    "level": "Stufe5",
@@ -132164,7 +133711,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerordnungRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/MedicationRequest-Read-Extended.feature": {
    "level": "Stufe5",
@@ -132457,7 +134008,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerordnungRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/MedicationRequest-Read.feature": {
    "level": "Stufe5",
@@ -133011,7 +134566,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerordnungRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/MedicationRequest-Search.feature": {
    "level": "Stufe5",
@@ -134336,7 +135895,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerordnungRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/MedicationRequest-Update.feature": {
    "level": "Stufe5",
@@ -134587,7 +136150,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerordnungRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/MedicationStatement-Create.feature": {
    "level": "Stufe5",
@@ -134864,7 +136431,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationInformationRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/MedicationStatement-Read-Extended.feature": {
    "level": "Stufe5",
@@ -135203,7 +136774,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationInformationRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/MedicationStatement-Read-Rate.feature": {
    "level": "Stufe5",
@@ -135423,7 +136998,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationInformationRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/MedicationStatement-Read.feature": {
    "level": "Stufe5",
@@ -135865,7 +137444,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationInformationRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/MedicationStatement-Search.feature": {
    "level": "Stufe5",
@@ -136891,7 +138474,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationInformationRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/MedicationStatement-Update.feature": {
    "level": "Stufe5",
@@ -137142,7 +138729,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationInformationRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/MedicationTransaction-Post.feature": {
    "level": "Stufe5",
@@ -137821,7 +139412,15 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationInformationRolle",
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerabreichungRolle",
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikationVerordnungRolle",
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAMTSRolle",
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementMedikamentRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/Observation-Alcohol-Abuse-Read.feature": {
    "level": "Stufe5",
@@ -138130,7 +139729,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementGesundheitsstatusRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/Observation-Breastfeeding-Read.feature": {
    "level": "Stufe5",
@@ -138442,7 +140045,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementGesundheitsstatusRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/Observation-Expected-Pregnancy-Delivery-Date-Read.feature": {
    "level": "Stufe5",
@@ -138731,7 +140338,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementGesundheitsstatusRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/Observation-Pregnancy-Status-Read.feature": {
    "level": "Stufe5",
@@ -139044,7 +140655,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementGesundheitsstatusRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/Observation-Smoking-Status-Read.feature": {
    "level": "Stufe5",
@@ -139356,7 +140971,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementGesundheitsstatusRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/Observation-Statuses-Search.feature": {
    "level": "Stufe5",
@@ -140293,7 +141912,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementGesundheitsstatusRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/Patient-Search.feature": {
    "level": "Stufe5",
@@ -141000,7 +142623,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/Practitioner-Read.feature": {
    "level": "Stufe5",
@@ -141291,7 +142918,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementLeistungserbringerRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/Practitioner-Search.feature": {
    "level": "Stufe5",
@@ -142223,7 +143854,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementLeistungserbringerRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/Procedure-Search.feature": {
    "level": "Stufe5",
@@ -143190,7 +144825,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementKlinischeRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/RiskAssessment-Create.feature": {
    "level": "Stufe5",
@@ -143435,7 +145074,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAMTSRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/RiskAssessment-Read.feature": {
    "level": "Stufe5",
@@ -143863,7 +145506,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAMTSRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/RiskAssessment-Search.feature": {
    "level": "Stufe5",
@@ -144470,7 +146117,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAMTSRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Medikation/RiskAssessment-Update.feature": {
    "level": "Stufe5",
@@ -144704,7 +146355,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementAMTSRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Terminplanung/Appointment-Book-By-Schedule.feature": {
    "level": "Stufe5",
@@ -145047,7 +146702,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementTerminRepositoryRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Terminplanung/Appointment-Book.feature": {
    "level": "Stufe5",
@@ -145635,7 +147294,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementTerminRepositoryRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Terminplanung/Appointment-Read.feature": {
    "level": "Stufe5",
@@ -146028,7 +147691,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementTerminRepositoryRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Terminplanung/Appointment-Search.feature": {
    "level": "Stufe5",
@@ -146805,7 +148472,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementTerminRepositoryRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Terminplanung/Encounter-Appointment-Read.feature": {
    "level": "Stufe5",
@@ -147162,7 +148833,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Terminplanung/Encounter-Search.feature": {
    "level": "Stufe5",
@@ -148884,7 +150559,12 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle",
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementLeistungserbringerRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Terminplanung/HealthcareService-Read.feature": {
    "level": "Stufe5",
@@ -149114,7 +150794,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementTerminRepositoryRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Terminplanung/HealthcareService-Search.feature": {
    "level": "Stufe5",
@@ -149811,7 +151495,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementTerminRepositoryRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Terminplanung/Patient-Search.feature": {
    "level": "Stufe5",
@@ -150518,7 +152206,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Terminplanung/Schedule-Read.feature": {
    "level": "Stufe5",
@@ -150765,7 +152457,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementTerminRepositoryRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Terminplanung/Schedule-Search.feature": {
    "level": "Stufe5",
@@ -151391,7 +153087,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementTerminRepositoryRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Terminplanung/Slot-Read.feature": {
    "level": "Stufe5",
@@ -151621,7 +153321,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementTerminRepositoryRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Terminplanung/Slot-Search.feature": {
    "level": "Stufe5",
@@ -152300,7 +154004,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementTerminRepositoryRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Terminplanung/ValueSet-Read.feature": {
    "level": "Stufe5",
@@ -152609,7 +154317,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementTerminologieRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Terminplanung/ValueSet-Search.feature": {
    "level": "Stufe5",
@@ -153239,7 +154951,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementTerminologieRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Vitalparameter/Encounter-Search.feature": {
    "level": "Stufe5",
@@ -154961,7 +156677,12 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle",
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementLeistungserbringerRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Vitalparameter/Observation-Read-Arterial-Blood-Pressure.feature": {
    "level": "Stufe5",
@@ -155417,7 +157138,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Vitalparameter/Observation-Read-Arterial-Oxygen-Saturation.feature": {
    "level": "Stufe5",
@@ -155928,7 +157653,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Vitalparameter/Observation-Read-Body-Height.feature": {
    "level": "Stufe5",
@@ -156234,7 +157963,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Vitalparameter/Observation-Read-Body-Temperature.feature": {
    "level": "Stufe5",
@@ -156540,7 +158273,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Vitalparameter/Observation-Read-Body-Weight.feature": {
    "level": "Stufe5",
@@ -156846,7 +158583,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Vitalparameter/Observation-Read-EKG.feature": {
    "level": "Stufe5",
@@ -157318,7 +159059,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Vitalparameter/Observation-Read-GCS.feature": {
    "level": "Stufe5",
@@ -157700,7 +159445,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Vitalparameter/Observation-Read-Head-Circumference.feature": {
    "level": "Stufe5",
@@ -158006,7 +159755,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Vitalparameter/Observation-Read-Heart-Rate.feature": {
    "level": "Stufe5",
@@ -158385,7 +160138,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Vitalparameter/Observation-Read-Respiratory-Rate.feature": {
    "level": "Stufe5",
@@ -158777,7 +160534,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Vitalparameter/Observation-Search.feature": {
    "level": "Stufe5",
@@ -160017,7 +161778,11 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementVitalSignStandardSourceRolle"
+   ],
+   "akteure": []
   },
   "Stufe5/Vitalparameter/Patient-Search.feature": {
    "level": "Stufe5",
@@ -160724,37 +162489,14 @@
       }
      ]
     }
-   ]
+   ],
+   "rollen": [
+    "https://gematik.de/fhir/isik/CapabilityStatement/ISiKCapabilityStatementStammdatenRolle"
+   ],
+   "akteure": []
   }
  },
  "notes": [
-  "the feature files assert profile https://hl7.org/fhir/StructureDefinition/Bundle, but the packages declare it as http://hl7.org/fhir/StructureDefinition/Bundle (hl7.fhir.r4.core@4.0.1); matched on the scheme-insensitive canonical",
-  "step kind doc-description occurs 205 times, but this index was written against 221. The test suite version changed; check the classification table.",
-  "step kind doc-preconditions occurs 205 times, but this index was written against 221. The test suite version changed; check the classification table.",
-  "step kind get-resource occurs 710 times, but this index was written against 849. The test suite version changed; check the classification table.",
-  "step kind search-post occurs 49 times, but this index was written against 41. The test suite version changed; check the classification table.",
-  "step kind tgr-send-body occurs 26 times, but this index was written against 47. The test suite version changed; check the classification table.",
-  "step kind tgr-send-empty occurs 32 times, but this index was written against 20. The test suite version changed; check the classification table.",
-  "step kind tgr-find-last-request occurs 62 times, but this index was written against 74. The test suite version changed; check the classification table.",
-  "step kind caps-interaction occurs 189 times, but this index was written against 171. The test suite version changed; check the classification table.",
-  "step kind caps-searchparam occurs 45 times, but this index was written against 50. The test suite version changed; check the classification table.",
-  "step kind caps-operation occurs 1 times, but this index was written against 2. The test suite version changed; check the classification table.",
-  "step kind profile-conformance occurs 177 times, but this index was written against 175. The test suite version changed; check the classification table.",
-  "step kind profile-conformance-named occurs 20 times, but this index was written against 46. The test suite version changed; check the classification table.",
-  "step kind profile-conformance-ref-v5 occurs 31 times, but this index was written against 28. The test suite version changed; check the classification table.",
-  "step kind profile-conformance-ref occurs 0 times, but this index was written against 35. The test suite version changed; check the classification table.",
-  "step kind fhirpath-assert occurs 1874 times, but this index was written against 1590. The test suite version changed; check the classification table.",
-  "step kind fhirpath-assert-table occurs 0 times, but this index was written against 38. The test suite version changed; check the classification table.",
-  "step kind tgr-attribute occurs 222 times, but this index was written against 233. The test suite version changed; check the classification table.",
-  "step kind tgr-attribute-not occurs 1 times, but this index was written against 0. The test suite version changed; check the classification table.",
-  "step kind tgr-node occurs 4 times, but this index was written against 3. The test suite version changed; check the classification table.",
-  "step kind search-forbidden-or-empty occurs 3 times, but this index was written against 0. The test suite version changed; check the classification table.",
-  "step kind resource-has-id occurs 132 times, but this index was written against 108. The test suite version changed; check the classification table.",
-  "step kind bundle-contains occurs 138 times, but this index was written against 161. The test suite version changed; check the classification table.",
-  "step kind bundle-excludes occurs 30 times, but this index was written against 33. The test suite version changed; check the classification table.",
-  "step kind reference-element occurs 321 times, but this index was written against 168. The test suite version changed; check the classification table.",
-  "step kind reference-element-all occurs 67 times, but this index was written against 98. The test suite version changed; check the classification table.",
-  "step kind medication-reason occurs 0 times, but this index was written against 2. The test suite version changed; check the classification table.",
-  "step kind tgr-set-header occurs 29 times, but this index was written against 50. The test suite version changed; check the classification table."
+  "the feature files assert profile https://hl7.org/fhir/StructureDefinition/Bundle, but the packages declare it as http://hl7.org/fhir/StructureDefinition/Bundle (hl7.fhir.r4.core@4.0.1); matched on the scheme-insensitive canonical"
  ]
 }

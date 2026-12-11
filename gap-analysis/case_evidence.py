@@ -118,7 +118,14 @@ sys.path.insert(0, str(REPO / "gap-analysis"))
 from generator_common import (die, load_json, load_json_if_readable,      # noqa: E402
                     md_escape)
 from gap_report import (CAT_TITLE, NOT_SUT_CATEGORIES,          # noqa: E402
-                        UNRESOLVED_TOKEN)
+                        UNRESOLVED_TOKEN, cs_id)
+
+# The role wording, from the module that performs the resolution. This annex
+# quotes the assumption rather than deriving one: it documents the cases of a
+# round that was measured under one assumption, and a second rendering of it is
+# how two documents of one round come to describe different scopes.
+sys.path.insert(0, str(REPO / "scripts" / "lib"))
+import role_selection as rs  # noqa: E402
 
 # Characters of a body quoted in full. Above this the quote is cut, the number of
 # omitted characters and the sha256 of the complete body are stated, and the entry
@@ -503,6 +510,11 @@ def gap_lookup(gap_doc: dict | None) -> dict:
                 "reason": gap.get("reason"),
                 "requestContext": gap.get("requestContext"),
                 "requirements": gap.get("requirements") or [],
+                # Which Rollen the case was measured against and which Akteure
+                # it blocks. Read from the gap analysis, never recomputed: the
+                # attribution is a property of the round's role selection, and
+                # this document has no selection of its own.
+                "roles": gap.get("roles") or {},
             }
     return out
 
@@ -851,6 +863,89 @@ def fence(text: str, lang: str = "") -> list[str]:
     return [f"{bar}{lang}", text or "", bar, ""]
 
 
+def companions(gap_doc: dict | None) -> str:
+    """The other documents of this round, named from the gap analysis itself.
+
+    The per-Akteur reports are named only when the gap analysis says it wrote
+    them: a round read against one Akteur writes none, and a front matter that
+    advertised them would send a reader after files that do not exist.
+    """
+    out = ("`GAP-ANALYSIS.md` (one entry per distinct defect), "
+           "`analysis/results.md` (the cited results)")
+    scoped = sorted((((gap_doc or {}).get("roleAttribution") or {})
+                     .get("scopeDocuments") or {}).values())
+    if scoped:
+        out += (f", and {len(scoped)} per-Akteur gap analysis report(s): "
+                + ", ".join(f"`{name}`" for name in scoped))
+    return out
+
+
+def bears_on(gap: dict) -> str:
+    """The Rollen one case was measured against, for its identification table.
+
+    One cell, because this annex is read case by case and the reader of a case
+    has to be able to see whether it is required of the system at all without
+    leaving it. The Akteure are counted rather than listed - a round read
+    against every Akteur would put ten canonicals in a two-column table -
+    and `GAP-ANALYSIS.md` names them under the same gap id.
+    """
+    if not gap:
+        return "not attributed, so no Rolle is named for this case"
+    roles = gap.get("roles") or {}
+    rollen = roles.get("rollen") or []
+    tagged = roles.get("akteureTagged") or []
+    if not rollen and not tagged:
+        return ("no Rolle - the feature file carries no role tag, so this case "
+                "bears on no Akteur (see §1.1)")
+    named = ", ".join(f"`{cs_id(u)}`" for u in rollen + tagged)
+    blocks = roles.get("blocks") or []
+    optional = roles.get("optionalFor") or []
+    parts = [named]
+    if blocks:
+        parts.append(f"blocking for {len(blocks)} Akteur(e)")
+    if optional:
+        parts.append(f"optional (`MAY`) for {len(optional)}")
+    if not blocks and not optional:
+        parts.append("no Akteur of the loaded packages imports it")
+    return "; ".join(parts)
+
+
+def role_statement(round_: Round) -> list[str]:
+    """§1.1 - the role assumption this round's cases were measured under.
+
+    Quoted from `gap-analysis.json`, which quoted it from the archives' own
+    `run.json`. A round whose gap analysis predates role selection carries none,
+    and this says so rather than assuming one.
+    """
+    gap_doc = round_.gap_doc or {}
+    assumption = gap_doc.get("roleAssumption") or {}
+    sel = assumption.get("selection")
+    attribution = gap_doc.get("roleAttribution") or {}
+    w = ["### 1.1 The role this round was measured under", ""]
+    if not sel:
+        w += ["This round's gap analysis records no role assumption, so no case "
+              "below is weighted by Akteur: each is reported as measured. The "
+              "exchange, the input data and the verdict of every case are "
+              "unaffected - they are read from the official archives, which do "
+              "not depend on the assumption.", ""]
+        return w
+    for line in rs.assumption_prose(sel, "en"):
+        w += [line, ""]
+    w += ["| | |", "|---|---|"]
+    w += [f"| {k} | {v} |" for k, v in rs.assumption_rows(sel, "en")]
+    w.append("")
+    w += ["Each case below states in its own table which Rollen it was measured "
+          "against and whether it blocks an Akteur. The counts per Akteur, and "
+          "the gaps that bear on none, are in `GAP-ANALYSIS.md` §1.1.", ""]
+    if attribution.get("entriesWithoutRole"):
+        w += [f"> {attribution['entriesWithoutRole']} of this round's distinct "
+              f"defects, over {attribution.get('casesWithoutRole', 0)} of the "
+              "cases below, were measured in feature files that carry no role "
+              "tag and therefore bear on no Akteur. They are documented here in "
+              "full like any other case.", ""]
+    return w
+
+
 def front_matter(round_: Round) -> list[str]:
     """The identification table: the run, its two systems and this document."""
     results, gap_doc = round_.results, round_.gap_doc
@@ -858,9 +953,7 @@ def front_matter(round_: Round) -> list[str]:
     rows = [("Run", f"`{results.get('runId')}`"),
             ("Generated", generated),
             ("Generated by", f"`{GENERATOR}`"),
-            ("Companion documents",
-             "`GAP-ANALYSIS.md` (one entry per distinct defect), "
-             "`analysis/results.md` (the cited results)")]
+            ("Companion documents", companions(gap_doc))]
     for level, L in (results.get("levels") or {}).items():
         run = L.get("run") or {}
         sut = run.get("sut") or {}
@@ -960,6 +1053,7 @@ def render_markdown(round_: Round, analysis: dict) -> str:
                  f"Regenerate from a bundle that carries both archives to obtain "
                  f"them.")
         w.append("")
+    w += role_statement(round_)
 
     # ---- 2 Coverage ---------------------------------------------------------
     w.append("## 2 Coverage of this run")
@@ -1352,6 +1446,7 @@ class EntryClause:
         rows = [("Level, module", f"{e['level']} / {e['module']}"),
                 ("Gap", gap_cell),
                 ("Attributed to", e["attributedTo"]),
+                ("Bears on", bears_on(gap)),
                 ("Verdict", f"`{e['result']}`"),
                 ("Outcome", e["outcomeLine"]),
                 ("Official report", f"`{e['citations']['outcomeJson']}`")]
@@ -1668,6 +1763,11 @@ def main() -> int:
         {"runId": results.get("runId"), "generatedAt": generated,
          "generator": GENERATOR, "audience": "InterSystems IRIS for Health developers",
          "authoritativeSource": "<variant>/official/test-report.zip",
+         # Quoted from gap-analysis.json, not resolved again: every case below
+         # carries the Rollen that assumption attributed it to, and a consumer
+         # that read the cases without it would weigh them against nothing.
+         "roleAssumption": (gap_doc or {}).get("roleAssumption") or {},
+         "roleAttribution": (gap_doc or {}).get("roleAttribution") or {},
          "maxBodyCharacters": args.max_body,
          "entries": [round_.capped(e) for e in analysis["entries"]]},
         indent=1, ensure_ascii=False) + "\n", encoding="utf-8")

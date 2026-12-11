@@ -151,7 +151,7 @@ upstream is annotated `[DEVIATION]`**, so an inspector can diff the two files an
 see exactly what was changed and why. The Connect template is derived in turn from
 the Stufe 5 one beside it, and its own additional changes are annotated
 `[DEVIATION-CONNECT]` so the two layers stay distinguishable. It is rendered only
-when `CONNECT_ENABLE=true`; see [08-connect.md](08-connect.md).
+when the `Connect` module is part of the round; see [08-connect.md](08-connect.md).
 
 The table of deviations below enumerates the 2.x set, and the rationale for each
 is not restated in the 3.x templates. Two of the eight rows are **not** deviations

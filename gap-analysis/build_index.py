@@ -493,6 +493,79 @@ STEP_KINDS: list[dict] = [
      "what": "sets or clears the message the next assertion reports on failure"},
 ]
 
+# How often each kind occurs, per test suite version - because the rig is run
+# against more than one, and a census pinned to a single version reports every
+# other version as a classification failure. The `expected` field above is the
+# 2.7.0 census and is this table's 2.7.0 row; there is one source of truth per
+# version either way.
+#
+# A version present here is a version whose step corpus has been counted, and
+# the round is then checked against its own numbers. A version absent from here
+# is NOT compared against another version's: the index records one note saying
+# the census is unrecorded, and asserts nothing. That is the distinction this
+# whole rig exists to keep - an unmeasured scope must not read like a verdict -
+# and the earlier form breached it in its own self-check: a 3.0.9 round drifted
+# on 30 of 30 kinds and the gap analysis then printed, over a sound attribution,
+# that "the classification table and the feature corpus have diverged, so some
+# categories may be wrong or empty".
+#
+# The numbers are measured, not authored: they are the `foundOccurrences` of a
+# build_index.py run over the unpacked image of that version, reviewed once
+# against the step shapes they classify. 3.0.9 was measured on the lab on
+# 2026-12-03 over 203 features / 4583 steps, image digest sha256:7e15822f06c2.
+# Suite generations are disjoint in scope (2.x carries ISiK Stufe 3 and Stufe 5;
+# 3.x dropped Stufe 3 and added Connect), so a kind at 0 in one and non-zero in
+# the other is the expected shape of this table, not a defect in it.
+STEP_KIND_CENSUS: dict[str, dict[str, int]] = {
+    "2.7.0": {spec["kind"]: spec["expected"] for spec in STEP_KINDS},
+    "3.0.9": {
+        "doc-description": 205,
+        "doc-preconditions": 205,
+        "get-resource": 710,
+        "search-post": 49,
+        "tgr-send-body": 26,
+        "tgr-send-empty": 32,
+        "tgr-find-last-request": 62,
+        "caps-interaction": 189,
+        "caps-system-interaction": 1,
+        "caps-searchparam": 45,
+        "caps-operation": 1,
+        "profile-conformance": 177,
+        "profile-conformance-named": 20,
+        "profile-conformance-ref-v5": 31,
+        "profile-conformance-ref": 0,
+        "fhirpath-assert": 1874,
+        "fhirpath-assert-table": 0,
+        "fhirpath-store": 1,
+        "tgr-attribute": 222,
+        "tgr-attribute-not": 1,
+        "tgr-node": 4,
+        "search-forbidden-or-empty": 3,
+        "resource-has-id": 132,
+        "bundle-contains": 138,
+        "bundle-excludes": 30,
+        "reference-element": 321,
+        "reference-element-all": 67,
+        "medication-reason": 0,
+        "tgr-set-header": 29,
+        "tgr-failure-message": 8,
+    },
+}
+
+# The suite version out of the image reference the requirements extractor
+# recorded ("gematik1/isik-testsuite:3.0.9 (sha256:...), /app/..."). Read from
+# that string rather than from the environment, because the index must name the
+# version whose feature files are in vendor/upstream, which is the version the
+# image was unpacked from - not whatever .env says now.
+RE_SUITE_TAG = re.compile(r"isik-testsuite:([^\s(,]+)")
+
+
+def pinned_suite_version(source: str | None) -> str | None:
+    """The suite version the unpacked features came from, or None if unreadable."""
+    hit = RE_SUITE_TAG.search(source or "")
+    return hit.group(1) if hit else None
+
+
 # Response-driven refinement. The step shape narrows a failure to a family; the
 # status code decides which member. Applied by gap_report.py, stated here so the
 # rules live next to the classification they refine and land in the index for a
@@ -990,6 +1063,97 @@ EXPECTATION_EXT = "http://hl7.org/fhir/StructureDefinition/capabilitystatement-e
 # Which ISiK level a package belongs to. Derived from the package name, which is
 # the only signal there is, and checked: an ISiK package that matches neither
 # pattern is reported rather than silently filed under one of them.
+def resolve_feature_roles(features: dict, statements: dict) -> list[str]:
+    """Attach each feature's Rolle/Akteur canonicals to it, from its own tags.
+
+    The official feature files already carry the role they test as a Cucumber
+    tag - `@ISiKCapabilityStatementVersicherungsverhaeltnisRolle` on
+    `Stufe5/Basis/Account-Read.feature`, and so on for 188 of the 203 features of
+    suite 3.0.9. That is upstream's own attribution, which is why this rig reads
+    it instead of inventing a mapping: 22 distinct Rolle tags, exactly the 22
+    Rollen the package defines.
+
+    It is also what makes one run enough. Resolving the tags means a single
+    complete run can be partitioned per role afterwards; selecting per role
+    instead would re-execute the shared Rollen once per Akteur - 546 feature
+    selections across the ten Akteure against 188 distinct features.
+
+    Three shapes of tag have to be absorbed. The Rolle tags are the canonical's
+    last segment verbatim; the only two Akteur tags in 3.0.9
+    (`@VitalSignICUSourceMinimalAkteur`, `@VitalSignICUSourceExtendedAkteur`) drop
+    the `ISiKCapabilityStatement` prefix; and a tag may instead be the
+    statement's `name`, which is not the same string as its canonical segment
+    wherever upstream's name carries a defect - suite 2.7.0 tags two features
+    `@ISiKCapabilityISiKCapabilityStatementTerminologieRolle`, the doubled-prefix
+    *name* of the statement whose canonical ends `ISiKCapabilityStatement`
+    `TerminologieRolle`. Matching by name as well costs nothing here and recovers
+    those two: without it they resolved to nothing, so a 2.7.0 round attributed
+    no feature at all to the Terminologie Rolle and every Akteur importing it
+    was reported against two fewer features than it requires.
+
+    All three are tried, and a tag that looks like a role tag but resolves to
+    nothing is still reported rather than ignored: a rename upstream would
+    otherwise empty a selection set silently, and a report scoped to an empty
+    set reads as "no gaps" rather than as "nothing ran".
+    """
+    by_segment = {url.rstrip("/").rsplit("/", 1)[-1]: url for url in statements}
+    # Names are the weaker key and are therefore only a fallback, consulted
+    # after both segment forms. A name is free-text in FHIR: it may repeat, and
+    # it may collide with some other statement's canonical segment. Either would
+    # make this lookup pick one statement over another on no evidence, so an
+    # ambiguous name resolves nothing and the tag is reported unresolved - which
+    # is the outcome this rig can defend. Whitespace is dropped because a
+    # Cucumber tag cannot carry any, and 5.1.3 ships one name that does
+    # (`ISiKCapabilityStatementVitalSignStandardSource Rolle`).
+    by_name: dict[str, str | None] = {}
+    for url, rec in statements.items():
+        key = "".join((rec.get("name") or "").split())
+        if not key or key in by_segment:
+            continue
+        by_name[key] = None if key in by_name else url
+    notes: list[str] = []
+    unresolved: dict[str, int] = {}
+
+    for rel, feat in features.items():
+        rollen: list[str] = []
+        akteure: list[str] = []
+        for tag in feat.get("tags") or []:
+            if not tag.endswith(("Rolle", "Akteur")):
+                continue
+            bare = tag.lstrip("@")
+            url = (by_segment.get(bare)
+                   or by_segment.get(f"ISiKCapabilityStatement{bare}")
+                   or by_name.get(bare))
+            if not url:
+                unresolved[tag] = unresolved.get(tag, 0) + 1
+                continue
+            cls = statements[url].get("class")
+            bucket = akteure if cls == "akteur" else rollen
+            if url not in bucket:
+                bucket.append(url)
+        # Written unconditionally, including the empty case: a feature that
+        # belongs to no role is a fact a per-role report has to state, not an
+        # absence it should infer. In 3.0.9 those are the seven Connect and eight
+        # Labor features, whose requirements are stated in prose and in the
+        # support module rather than in a Rolle CapabilityStatement.
+        feat["rollen"] = rollen
+        feat["akteure"] = akteure
+
+    for tag, n in sorted(unresolved.items()):
+        # Two different facts, told apart rather than merged: nothing of that
+        # name exists, or several things do. The second is not a missing package
+        # and would not be fixed by loading one, so a reader must not be sent
+        # looking for one.
+        why = ("is the name of more than one CapabilityStatement in the loaded "
+               "ISiK packages, so it names no single Rolle"
+               if tag.lstrip("@") in by_name
+               else "matches no CapabilityStatement in the loaded ISiK packages")
+        notes.append(f"the suite's feature files carry the role tag {tag} on "
+                     f"{n} feature(s), which {why}; features selected by role "
+                     f"will not include them")
+    return notes
+
+
 def index_cross_version_extensions(root: Path, packages_dir: Path) -> dict:
     """Cross-version extension URLs the suite requires, and who defines them.
 
@@ -1063,6 +1227,96 @@ def expectation_of(node: dict) -> str | None:
     return None
 
 
+# gematik's own extension, and the only machine-readable statement of which of an
+# Akteur's Rollen have to be implemented and which may be left out. Measured on
+# de.gematik.isik 5.1.3: 50 import edges, 48 SHALL and 2 MAY, both MAY edges on
+# ISiKCapabilityStatementDokumentenServerAkteur (MetadatenErzeugen, MetadatenUpdate).
+IMPORTS_EXPECTATION_EXT = (
+    "https://gematik.de/fhir/isik/StructureDefinition/"
+    "ExtensionISiKCapabilityStatementImportsExpectation")
+
+
+def statement_role(doc: dict) -> dict:
+    """Whether a CapabilityStatement is an Akteur or a Rolle, and its imports.
+
+    An **Akteur** is a deployable system type: it carries no capabilities of its
+    own, only an `imports` list of the Rollen it is composed of. A **Rolle** is a
+    bundle of actual capabilities. The Bestaetigungsverfahren's own scoping
+    document ("Bestaetigungsrelevante Systeme", Stufe 5) binds its tables to the
+    first of the two - "Ein Akteur ist zu verstehen als ein System, das in einer
+    bestimmten Rolle fungiert" - so this is the level at which a gap blocks a
+    confirmation, and the level a report has to be able to name.
+
+    The test is `imports`, and nothing else. "No rest.resource" looks like the
+    same test and is wrong: ISiKCapabilityStatementCompositionKonsumentenRolle
+    has neither `imports` nor `rest`, its single requirement being a `document`
+    element, and a structural test would file that Rolle as an Akteur with no
+    Rollen - which would silently drop it out of every per-Akteur report.
+
+    `expectation` is carried per edge rather than reduced to a boolean because
+    the same Rolle is SHALL under one Akteur and MAY under another, and a gap
+    report that said only "required" would overstate the Metadaten Rollen for
+    the Dokumenten-Server and understate nothing anywhere.
+    """
+    imports = doc.get("imports") or []
+    # FHIR puts an extension on a primitive in the `_`-prefixed sibling, element
+    # by element and positionally. A missing or short `_imports` is not an error
+    # here - the expectation is then simply unstated, recorded as None, and the
+    # caller decides what an unstated expectation means.
+    shadow = doc.get("_imports") or []
+    edges = []
+    for i, url in enumerate(imports):
+        ext = (shadow[i] or {}).get("extension", []) if i < len(shadow) else []
+        code = next((x.get("valueCode") for x in ext
+                     if x.get("url") == IMPORTS_EXPECTATION_EXT), None)
+        edges.append({"canonical": url, "expectation": code})
+    return {"kind": doc.get("kind"),
+            "class": "akteur" if imports else "rolle",
+            "imports": edges}
+
+
+def build_role_graph(statements: dict) -> dict:
+    """The Akteur/Rolle graph, both ways round, keyed by canonical URL.
+
+    Keyed on the canonical and never on the name, because upstream's names are
+    not reliable enough to key on: 5.1.3 ships
+    `ISiK-CapabilityStatementBasisServerAkteur` (stray hyphen),
+    `ISiKCapabilityISiKCapabilityStatementTerminologieRolle` (doubled prefix) and
+    `ISiKCapabilityStatementVitalSignStandardSource Rolle` (embedded space). The
+    canonical URLs carry none of those defects and are what `imports` cites.
+
+    `rollen` is the reverse index: for each Rolle, which Akteure import it and
+    with what expectation. That is what turns a finding already attributed to a
+    Rolle into the set of bestaetigungsrelevante Systeme it blocks, with no
+    second test run - the attribution the gap report needs.
+    """
+    akteure: dict[str, dict] = {}
+    rollen: dict[str, dict] = {}
+    for url, rec in statements.items():
+        if rec.get("class") == "rolle":
+            rollen.setdefault(url, {"name": rec.get("name"),
+                                    "importedBy": [], "dangling": False})
+    for url, rec in statements.items():
+        if rec.get("class") != "akteur":
+            continue
+        akteure[url] = {
+            "name": rec.get("name"),
+            "package": rec.get("package"),
+            "rollen": rec.get("imports") or [],
+        }
+        for edge in rec.get("imports") or []:
+            target = edge["canonical"]
+            # An Akteur importing a Rolle no loaded package defines. Recorded
+            # rather than skipped: it means the package set is incomplete, and a
+            # selection resolved against it would quietly cover fewer Rollen than
+            # the Akteur demands.
+            row = rollen.setdefault(target, {"name": None, "importedBy": [],
+                                             "dangling": True})
+            row["importedBy"].append({"akteur": url,
+                                      "expectation": edge["expectation"]})
+    return {"akteure": akteure, "rollen": rollen}
+
+
 @dataclasses.dataclass(frozen=True)
 class DeclaringStatement:
     """One ISiK CapabilityStatement, and the index its entries are noted into.
@@ -1089,6 +1343,36 @@ class DeclaringStatement:
         """That the statement declares one interaction on a resource type."""
         self.index["interactions"].setdefault(
             f"{rtype}|{node.get('code')}", []).append(self.provenance(node))
+
+    def note_system_interaction(self, node: dict) -> None:
+        """That the statement declares one interaction of the server itself.
+
+        `rest.interaction`, not `rest.resource.interaction` - the four
+        Medikation/AMTS Rollen declare `transaction` there with `SHALL`. Keyed
+        `*|transaction` under the same bucket as the resource-level ones, for the
+        reason note_operation gives: `*` stands for "no resource type", and the
+        suite's own `caps-system-interaction` assertion is phrased without one.
+        Before this was indexed those four SHALL declarations had no declaring
+        statement, so the one assertion that tests them could be reported only as
+        an uncited failure.
+        """
+        self.index["interactions"].setdefault(
+            f"*|{node.get('code')}", []).append(self.provenance(node))
+
+    def note_document(self, node: dict) -> None:
+        """That the statement declares a document endpoint for a profile.
+
+        The only requirement ISiKCapabilityStatementCompositionKonsumentenRolle
+        makes: it carries no `rest` at all, just `document` with `mode = consumer`,
+        the ISiKBerichtBundle profile and `SHALL`. Indexing it is what lets that
+        Rolle be cited; without it the Rolle is present in the index and
+        attributable to nothing, which in a per-Rolle report reads as "no
+        requirements" rather than as "one requirement, not yet checked".
+        """
+        self.index["documents"].setdefault(
+            f"{node.get('mode')}|{node.get('profile')}", []).append(
+                {**self.provenance(node), "profile": node.get("profile"),
+                 "mode": node.get("mode")})
 
     def note_search_param(self, rtype: str | None, node: dict) -> None:
         """That the statement declares one search parameter on a resource type."""
@@ -1124,9 +1408,10 @@ def index_packages(packages_dir: Path) -> dict:
         "interactions": {},            # "Type|code" -> [requirement, ...]
         "searchParams": {},            # "Type|name|type" -> [requirement, ...]
         "operations": {},              # "Type|code" -> [requirement, ...]
+        "documents": {},               # "mode|profile" -> [requirement, ...]
         "operationDefinitions": {},    # url -> {code, package, resource, scopes}
         "profileElements": {},         # canonical -> {mustSupport, required, ...}
-        "capabilityStatements": {},    # url -> {name, package, level}
+        "capabilityStatements": {},    # url -> {name, package, level, class, ...}
         "packages": [],
         "unassignedIsikPackages": [],
     }
@@ -1194,14 +1479,19 @@ def index_packages(packages_dir: Path) -> dict:
             out["capabilityStatements"][cs_url] = {
                 "name": cs_name, "package": label, "isikLevel": level,
                 "file": path.name,
+                **statement_role(doc),
             }
 
             declaring = DeclaringStatement(index=out, name=cs_name,
                                            canonical=cs_url, package=label,
                                            isik_level=level)
+            for node in doc.get("document") or []:
+                declaring.note_document(node)
             for rest in doc.get("rest") or []:
                 for op in rest.get("operation") or []:
                     declaring.note_system_operation(op)
+                for node in rest.get("interaction") or []:
+                    declaring.note_system_interaction(node)
                 for res in rest.get("resource") or []:
                     rtype = res.get("type")
                     for node in res.get("interaction") or []:
@@ -1488,6 +1778,47 @@ def main() -> int:
                      "Stufe 5 naming pattern; its conformance resources are "
                      "indexed without a level")
 
+    role_graph = build_role_graph(pkg["capabilityStatements"])
+    notes.extend(resolve_feature_roles(features, pkg["capabilityStatements"]))
+    for url, row in sorted(role_graph["rollen"].items()):
+        if row["dangling"]:
+            notes.append(f"{url} is imported by "
+                         f"{', '.join(e['akteur'] for e in row['importedBy'])} "
+                         f"but no loaded package defines it, so a selection that "
+                         f"resolves that Akteur covers fewer Rollen than it requires")
+    for url, row in sorted(role_graph["akteure"].items()):
+        missing = [e["canonical"] for e in row["rollen"] if not e["expectation"]]
+        if missing:
+            notes.append(f"{url} imports {len(missing)} Rolle(n) with no "
+                         f"ExtensionISiKCapabilityStatementImportsExpectation, so "
+                         f"whether they are mandatory for it is unstated upstream "
+                         f"and this rig treats them as mandatory: "
+                         f"{', '.join(sorted(missing))}")
+    # A Rolle is a statement an Akteur imports. `rollen` also holds every other
+    # non-Akteur CapabilityStatement of the loaded packages, which is the right
+    # structure - a selection must be able to look one up by canonical - but the
+    # two must not be counted as one figure. Under suite 2.7.0 the five ISiK
+    # Stufe 3 module packages contribute seven statements that import nothing
+    # and are imported by nothing, because ISiK 3 has no Akteur/Rolle model:
+    # counting them as Rollen made this index report 30 where the round's scope
+    # was 23, both printed in the same document.
+    role_graph["rollenUnreferenced"] = sorted(
+        url for url, row in role_graph["rollen"].items()
+        if not row["importedBy"])
+    if role_graph["rollenUnreferenced"]:
+        notes.append(
+            f"{len(role_graph['rollenUnreferenced'])} CapabilityStatement(s) of "
+            "the loaded packages are imported by no Akteur, so they are no "
+            "Akteur's Rolle and no scope resolves over them. They are indexed "
+            "and listed under conformance.roleGraph.rollenUnreferenced, and are "
+            "not counted in the Rollen figure: "
+            + ", ".join(u.rsplit("/", 1)[-1]
+                        for u in role_graph["rollenUnreferenced"]))
+    # Which features no role reaches. Named here rather than recomputed by each
+    # report, so every report excludes the same set and says so identically.
+    role_graph["featuresWithoutRole"] = sorted(
+        rel for rel, f in features.items() if not f["rollen"] and not f["akteure"])
+
     module_index = ValidationModuleIndex(pkg["canonicals"])
     module_index.measure(reqs)
     module_index.read_plugins(args.plugins)
@@ -1510,19 +1841,40 @@ def main() -> int:
     for shape, row in census.items():
         by_kind[row["kind"] or "(unclassified)"] = \
             by_kind.get(row["kind"] or "(unclassified)", 0) + row["count"]
+    source = reqs.get("source")
+    suite_version = pinned_suite_version(source if isinstance(source, str) else None)
+    census_expected = STEP_KIND_CENSUS.get(suite_version or "")
     drift = []
-    for spec in STEP_KINDS:
-        got = by_kind.get(spec["kind"], 0)
-        if got != spec["expected"]:
-            drift.append({"kind": spec["kind"], "expected": spec["expected"],
-                          "found": got})
+    if census_expected is not None:
+        for spec in STEP_KINDS:
+            got = by_kind.get(spec["kind"], 0)
+            want = census_expected.get(spec["kind"])
+            if want is None:
+                notes.append(f"the step-kind census for test suite "
+                             f"{suite_version} records no count for "
+                             f"{spec['kind']}, so this round asserts nothing "
+                             f"about it; it occurs {got} time(s)")
+            elif got != want:
+                drift.append({"kind": spec["kind"], "expected": want,
+                              "found": got})
     for shape in unclassified:
         notes.append(f"step shape not in the classification table, so a failure on "
                      f"it lands in UNCLASSIFIED: {shape!r}")
     for d in drift:
-        notes.append(f"step kind {d['kind']} occurs {d['found']} times, but this "
-                     f"index was written against {d['expected']}. The test suite "
-                     "version changed; check the classification table.")
+        notes.append(f"step kind {d['kind']} occurs {d['found']} times, but the "
+                     f"census recorded for test suite {suite_version} has "
+                     f"{d['expected']}. The pinned image and the classification "
+                     "table have diverged; check the table.")
+    if census_expected is None:
+        notes.append(
+            "no step-kind census is recorded for test suite "
+            f"{suite_version or '(version unreadable from the image reference)'}, "
+            "so the completeness of this round's step classification is not "
+            "asserted here. The counts measured are in stepKinds[] as "
+            "foundOccurrences, with no expectation beside them. Record them in "
+            "STEP_KIND_CENSUS in build_index.py once reviewed; comparing them "
+            "against another version's census would report a different suite as "
+            "a broken classification table.")
 
     index = {
         "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -1543,9 +1895,18 @@ def main() -> int:
         "responseCodeRules": RESPONSE_CODE_RULES,
         "responseBodyRules": RESPONSE_BODY_RULES,
         "prerequisiteRules": PREREQUISITE_RULES,
+        # expectedOccurrences is the census of the version THIS round pinned, and
+        # is null when none is recorded for it - never another version's number,
+        # which a reader would take for an expectation of this round.
+        "stepKindCensus": {
+            "suiteVersion": suite_version,
+            "recorded": census_expected is not None,
+            "versionsRecorded": sorted(STEP_KIND_CENSUS),
+        },
         "stepKinds": [
             {"kind": s["kind"], "role": s["role"], "category": s["category"],
-             "what": s["what"], "expectedOccurrences": s["expected"],
+             "what": s["what"],
+             "expectedOccurrences": (census_expected or {}).get(s["kind"]),
              "foundOccurrences": by_kind.get(s["kind"], 0)}
             for s in STEP_KINDS
         ],
@@ -1563,9 +1924,11 @@ def main() -> int:
         "validationModules": modules,
         "conformance": {
             "capabilityStatements": pkg["capabilityStatements"],
+            "roleGraph": role_graph,
             "interactions": pkg["interactions"],
             "searchParams": pkg["searchParams"],
             "operations": pkg["operations"],
+            "documents": pkg["documents"],
             "operationDefinitions": pkg["operationDefinitions"],
         },
         "suiteRequiredCrossVersionExtensions": xver,
@@ -1592,6 +1955,17 @@ def main() -> int:
           f"{len(pkg['searchParams'])} search-parameter and "
           f"{len(pkg['operations'])} operation requirements; "
           f"{len(pkg['profileElements'])} ISiK profiles", file=sys.stderr)
+    n_edges = sum(len(a["rollen"]) for a in role_graph["akteure"].values())
+    n_may = sum(1 for a in role_graph["akteure"].values()
+                for e in a["rollen"] if e["expectation"] == "MAY")
+    n_unref = len(role_graph["rollenUnreferenced"])
+    print(f"  {len(role_graph['akteure'])} Akteure over "
+          f"{len(role_graph['rollen']) - n_unref} Rollen, {n_edges} import edges "
+          f"({n_edges - n_may} SHALL, {n_may} MAY); "
+          f"{len(features) - len(role_graph['featuresWithoutRole'])} of "
+          f"{len(features)} features carry a role tag"
+          + (f"; {n_unref} CapabilityStatement(s) imported by no Akteur"
+             if n_unref else ""), file=sys.stderr)
     print(f"  {len(modules)} validation modules "
           f"({sum(1 for m in modules.values() if m['declared'])} with a plugin "
           f"descriptor)", file=sys.stderr)
@@ -1603,6 +1977,15 @@ def main() -> int:
     if args.verify and (unclassified or drift):
         print("build_index.py: --verify failed - the classification table does not "
               "match this test suite version", file=sys.stderr)
+        return 1
+    # An unrecorded census makes drift empty, which must not read as a pass:
+    # --verify asserts that the classification is complete, and with no census
+    # for the pinned version there is nothing to assert it against.
+    if args.verify and census_expected is None:
+        print(f"build_index.py: --verify failed - no step-kind census is recorded "
+              f"for test suite {suite_version or '(unreadable)'}, so completeness "
+              f"cannot be asserted. Recorded: {', '.join(sorted(STEP_KIND_CENSUS))}",
+              file=sys.stderr)
         return 1
     return 0
 

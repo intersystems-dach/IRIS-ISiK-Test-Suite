@@ -64,6 +64,24 @@ MODE ?=
 PACKAGE_SOURCE ?=
 export MODE PACKAGE_SOURCE
 
+# The Akteur(e) a single round's results are read against, overriding ISIK_ROLES
+# in .env for this invocation only:
+#
+#   make test-stufe5 ROLES=BasisServerAkteur
+#   make all         ROLES=BasisServerAkteur,TerminRepositoryAkteur
+#
+# Passed as a command-line switch rather than through the environment, unlike MODE
+# and PACKAGE_SOURCE above, for the reason the CONFIG_OVERRIDABLE comment in
+# scripts/lib.sh gives: load_env() sources .env with `set -a`, which would
+# overwrite an exported ISIK_ROLES with the file's value and leave the round
+# recording one scope while applying another. ROLES_ARG is empty when ROLES is
+# unset, so the scripts then read ISIK_ROLES from the file as normal.
+#
+# It changes nothing about which scenarios run - see the Akteur/Rolle section of
+# .env.example - only what the results are held to mean.
+ROLES ?=
+ROLES_ARG = $(if $(strip $(ROLES)),--roles=$(strip $(ROLES)),)
+
 # Compose is always invoked with both files from the repository root, because
 # compose/testsuite.yml uses project-root-relative bind mounts.
 COMPOSE := docker compose \
@@ -91,8 +109,8 @@ export RUN_ID
 
 .PHONY: help provision image-from-kit preflight resolve packages up seed \
         tokens test test-stufe3 test-stufe5 test-connect report gap-report \
-        case-evidence compare manual all status credentials logs shell-iris \
-        check clean destroy
+        case-evidence compare manual all status credentials roles logs \
+        shell-iris check clean destroy
 
 # -----------------------------------------------------------------------------
 help: ## Show this help
@@ -169,10 +187,10 @@ seed: up ## Load the fabricated test data into both endpoints and $$validate it
 # principally a missing report zip.
 
 test-stufe3: seed ## Run the ISiK Stufe 3 conformance suite
-	@$(SCRIPTS)/60-run-tests.sh stufe3
+	@$(SCRIPTS)/60-run-tests.sh stufe3 $(ROLES_ARG)
 
 test-stufe5: seed ## Run the ISiK Stufe 5 conformance suite
-	@$(SCRIPTS)/60-run-tests.sh stufe5
+	@$(SCRIPTS)/60-run-tests.sh stufe5 $(ROLES_ARG)
 
 # --- the Connect module, on real access tokens ------------------------------
 # A second invocation of Stufe 5, restricted to the one module that presents a
@@ -192,7 +210,7 @@ tokens: up ## Mint this round's ISiK Connect access tokens into the staged test 
 # them. 60-run-tests.sh re-checks their remaining life before it starts the
 # container and refuses a run that cannot finish inside it.
 test-connect: seed tokens ## Run the ISiK Stufe 5 Connect module with real bearer tokens
-	@$(SCRIPTS)/60-run-tests.sh connect
+	@$(SCRIPTS)/60-run-tests.sh connect $(ROLES_ARG)
 
 # Every level the pinned suite carries, sequentially - they share the report
 # volume, which is why they are serialised and why each archives before the next
@@ -213,11 +231,11 @@ test: seed ## Run every level the pinned suite carries, sequentially
 	levels="$$(. scripts/lib.sh; load_env; suite_levels)"; \
 	[ -n "$$levels" ] || { echo "make test: suite_levels named no level - see above" >&2; exit 1; }; \
 	for level in $$levels; do \
-	  $(SCRIPTS)/60-run-tests.sh "$$(echo "$$level" | tr 'A-Z' 'a-z')"; \
+	  $(SCRIPTS)/60-run-tests.sh "$$(echo "$$level" | tr 'A-Z' 'a-z')" $(ROLES_ARG); \
 	done; \
 	if (. scripts/lib.sh >/dev/null 2>&1; load_env >/dev/null 2>&1; connect_enabled); then \
 	  $(SCRIPTS)/55-mint-tokens.sh; \
-	  $(SCRIPTS)/60-run-tests.sh connect; \
+	  $(SCRIPTS)/60-run-tests.sh connect $(ROLES_ARG); \
 	fi
 
 # --- Phase 4: evidence ------------------------------------------------------
@@ -258,6 +276,14 @@ manual: ## MODE=manual: bring up + seed, start the WorkflowUI, do not auto-run
 
 status: ## Show container, network and endpoint state
 	@$(SCRIPTS)/91-status.sh
+
+# Needs no container and no round: it reads the attribution index `make packages`
+# builds. Listed here rather than only in .env.example because the names are
+# upstream's and three of them carry upstream typographical defects - one has a
+# space in the middle - so a catalogue printed from the packages themselves is
+# the only reliable one.
+roles: ## List every ISiK Akteur and Rolle that ISIK_ROLES / ROLES= can name
+	@python3 $(SCRIPTS)/lib/role_selection.py --list
 
 credentials: ## Print this instance's credentials (documented on purpose - lab environment)
 	@$(SCRIPTS)/92-credentials.sh
